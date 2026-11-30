@@ -68,7 +68,6 @@ async function startServer() {
   }
 
   app.listen(PORT, () => {
-    console.log(`[SISTEMA] Servidor corriendo en http://localhost:${PORT}`);
     console.log(`[SISTEMA] Aceros AZA — Monitoreo de Trefilado listo en Node.js + Express (JavaScript).`);
   });
 }
