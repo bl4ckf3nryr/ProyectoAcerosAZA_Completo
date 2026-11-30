@@ -64,6 +64,7 @@ async function startServer() {
   } else {
     // 🚀 ARQUITECTURA CLOUD (ES3): El frontend está en Vercel.
     // Render solo expone la API REST (/api/...) y NO sirve archivos estáticos.
+      console.log('[SISTEMA] Modo API (producción). Frontend servido por Vercel.');
   }
 
   app.listen(PORT, () => {
