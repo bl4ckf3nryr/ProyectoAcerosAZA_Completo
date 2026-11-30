@@ -81,6 +81,12 @@ export const api = {
 
   getDemoUsers: () => request('/auth/demo-users'),
 
+  recuperarPassword: (identificador) =>
+    request('/auth/recuperar-password', {
+      method: 'POST',
+      body: JSON.stringify({ identificador }),
+    }),
+
   verificarTokenReset: (token) =>
     request(`/auth/verificar-token-reset?token=${encodeURIComponent(token)}`),
 
