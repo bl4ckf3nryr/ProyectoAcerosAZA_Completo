@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { api } from '../../services/api.js';
 import { 
   KeyRound, 
   X, 
@@ -44,18 +45,7 @@ export function RecuperarPasswordModal({ isOpen, onClose, onNavigateToReset }) {
     setErrorMsg(null);
 
     try {
-      const response = await fetch('/api/auth/recuperar-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identificador: identificador.trim() })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Error al procesar la recuperación');
-      }
-
+      const data = await api.recuperarPassword(identificador.trim());
       setRecoveryData(data);
     } catch (err) {
       setErrorMsg(err.message || 'Error de conexión con el servidor');
