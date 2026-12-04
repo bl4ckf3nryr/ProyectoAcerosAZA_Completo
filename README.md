@@ -17,7 +17,7 @@ El **Sistema Web de Monitoreo y Trazabilidad del Trefilado** es una plataforma i
 1. **Monitoreo en Línea (Vista Operador):** Visualización instantánea con auto-refresh de la última inspección emitida por sensores de hilera.
 2. **Trazabilidad Histórica (Vista Supervisor):** Filtros combinables sobre más de 2.000 inspecciones con capacidad de anexar observaciones técnicas inmutables.
 3. **Analítica Avanzada (Dashboard BI):** Slicers interactivos, cross-filtering automático, bandas de tolerancia, histograma de dispersión y drill-down temporal.
-4. **Gobierno y Control (Vista Administrador):** Control de usuarios con RBAC estricto, gestión de recetas versionadas por vigencia y **Explorador de Base de Datos SQLite embebido en la web** para auditoría directa del motor relacional.
+4. **Gobierno y Control (Vista Administrador):** Control de usuarios con RBAC estricto, gestión de recetas versionadas por vigencia y **Explorador de Base de Datos Turso Cloud embebido en la web** para auditoría directa del motor relacional.
 
 ### Historial de Iteraciones del Proyecto
 Este repositorio contiene el historial completo de la evolución del sistema, demostrando un proceso de desarrollo iterativo y mejora continua:
@@ -30,7 +30,10 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 - **`v9` (Capa de Defensa en Profundidad):** Sanitización y enmascaramiento del campo `password_hash` en el Explorador de BD.
 - **`v10` (Feedback del Cliente):** Se agregó el flujo de aprobación/rechazo de observaciones y el formulario de creación para Operadores, además de la limpieza visual de la interfaz.
 - **`v11` (Auditoría y Exportación):** Implementación de la tabla AUDITORIA (9na tabla) para registrar acciones CRUD. Se agregó exportación a CSV (compatible con Excel mediante BOM UTF-8) exclusiva para el Administrador.
-- **`v12` (Control de Acceso Avanzado):** Implementación de `AccessDeniedView.jsx` (pantalla completa de Error 403 para rutas protegidas) y `ForbiddenToast.jsx` (notificación flotante para APIs bloqueadas). Interceptor global `apiFetch` en React. **Esta es la versión desplegada en la nube para la evaluación ES3.**
+- **`v12` (Control de Acceso Avanzado):** Implementación de `AccessDeniedView.jsx` (pantalla completa de Error 403 para rutas protegidas) y `ForbiddenToast.jsx` (notificación flotante para APIs bloqueadas). Interceptor global `apiFetch` en React.
+- **`v13` (Corrección de conexión en producción):** Se corrigió el error "Unexpected token" en la vista de recuperación de contraseña al consumir la API en Render. Se centralizaron las llamadas fetch en `src/services/api.js` usando `VITE_BACKEND_URL`.
+- **`v14` (Migración a Turso / LibSQL):** Se migró la capa de datos de SQLite local a Turso (base de datos LibSQL en la nube). Se agregó el script `reset-turso-db.js` para DROP/CREATE/SEED. Se deshabilitó el seed automático en producción. **Esta es la versión desplegada en la nube para la ES3.**
+- **`v14.1` (UX de confirmación):** Se agregó el componente `ConfirmModal.jsx` para prevenir acciones destructivas accidentales (deshabilitar usuarios, cerrar vigencia de recetas).
 
 ---
 
@@ -38,7 +41,7 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 
 | Capa | Tecnología Seleccionada | Justificación Técnica de Dominio |
 |---|---|---|
-| **Base de Datos** | **SQLite 3 (archivo `trefilado.db`)** | Motor relacional embebido sin latencia de red, transaccional ACID (`PRAGMA foreign_keys = ON`), portabilidad directa de archivo único y tiempo de respuesta ultra bajo (&lt; 2 ms) para 2.000+ registros. |
+| **Base de Datos** | **Turso Cloud (LibSQL, SQLite remoto)** | Motor relacional compatible con SQLite y transaccional ACID. Permite persistencia real en la nube sin depender de archivos locales y resuelve el problema de los reinicios en Render. |
 | **Backend** | **Node.js + Express (JavaScript ESM)** | Arquitectura asíncrona no bloqueante en JavaScript estándar; punto de entrada único (`server.js`) con middleware Vite integrado en desarrollo y servicio estático en producción. |
 | **Frontend** | **React 19 + Vite + Tailwind CSS (JavaScript JSX)** | SPA modular y reactiva en JavaScript nativo con compilación ultrarrápida ES modules; diseño industrial ergonómico de alto contraste con soporte de temas Claro/Oscuro. |
 | **Autenticación** | **JWT + bcryptjs** | Arquitectura stateless (sin estado en servidor). Token con rol embebido en payload (`Operador`, `Supervisor`, `Administrador`) y protección contra fuerza bruta con bloqueo automático tras 3 intentos fallidos. |
@@ -49,7 +52,7 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 
 ## 3. Modelo de Datos Relacional (DER) — 9 Tablas
 
-El esquema relacional implementado en `trefilado.db` cumple rigurosamente con la normalización de datos y los índices requeridos:
+El esquema relacional implementado en Turso Cloud cumple rigurosamente con la normalización de datos y los índices requeridos:
 
 ```
 [TURNO] (1:N) ────> [LOTE] (1:N) ────> [BATCH]
@@ -99,8 +102,8 @@ El esquema relacional implementado en `trefilado.db` cumple rigurosamente con la
 | **CU8** | Gestionar Usuarios | CRUD con validación de RUT chileno en JS, roles únicos y toggle de habilitación/desbloqueo. |
 | **CU9** | Auditoría de Acciones | Registro automático en tabla AUDITORIA y exportación a CSV con BOM UTF-8 | Admin |
 | **RNF01** | Autenticación JWT + Bcrypt | Tokens firmados con rol embebido en payload; contraseñas con salt round 10. |
-| **RNF02** | Disponibilidad Remota PaaS | Despliegue en contenedor PaaS con puerto 3000 y persistencia local de SQLite. |
-| **RNF03** | Tiempo de Respuesta &lt; 3s | Tiempos de respuesta medidos entre 1 y 12 ms con 2.000 inspecciones gracias a índices compuestos. |
+| **RNF02** | Disponibilidad Remota PaaS | Despliegue en contenedor PaaS con puerto 3000 y persistencia en Turso Cloud. |
+| **RNF03** | Tiempo de Respuesta &lt; 3s | Consultas sobre 2.000 inspecciones optimizadas mediante índices compuestos. |
 | **RNF04** | Actualización Automática | Polling configurable en Vista Operador con contador visual de intervalo. |
 | **RNF05** | Histórico Inmutable | No existen endpoints ni sentencias SQL para UPDATE o DELETE en tabla INSPECCION. |
 | **RNF06** | Observaciones Append-Only | Inserciones estrictas sin capacidad de modificación posterior. |
@@ -110,7 +113,7 @@ El esquema relacional implementado en `trefilado.db` cumple rigurosamente con la
 
 ## 5. Credenciales de Prueba Precargadas (Seed)
 
-El sistema incluye 5 usuarios de prueba sembrados automáticamente al iniciar el servidor:
+El sistema incluye 5 usuarios de prueba cargados por el seed (el seed automático está deshabilitado en producción):
 
 | Usuario | Contraseña | Rol | RUT | Acceso Rápido |
 |---|---|---|---|---|
@@ -139,6 +142,7 @@ Al no requerir compilación TypeScript previa, la ejecución se realiza con **No
    # o vía script:
    npm run seed
    ```
+   *Para reiniciar la base de datos en Turso Cloud (DROP/CREATE/SEED) se utiliza el script `reset-turso-db.js`. Esta operación elimina los datos existentes.*
 
 3. **Iniciar el Servidor en Desarrollo (Node.js + Express + Vite):**
    ```bash
@@ -189,22 +193,22 @@ En la barra superior de navegación, el botón **"Simulador"** permite:
 
 ## 8. Justificación Técnica de Elección de Herramientas (Informe Académico)
 
-En estricta conformidad con el informe aprobado de Lancelot Castro y Rodrigo Mancilla:
+En estricta conformidad con el informe aprobado de Lancelot Castro:
 
 1. **JavaScript nativo (Node.js + React JSX) frente a TypeScript:**
    - **Simplicidad arquitectónica y curva de adopción:** Alineación directa con el stack aprobado por el comité evaluador de INACAP. Elimina la necesidad de pasos de transpilación intermedia en servidores de despliegue continuo, reduciendo tiempos de despliegue y dependencias en tiempo de ejecución.
    - **Mantenibilidad y flexibilidad:** Código limpio, modular y comentado con JSDoc y validaciones estrictas en tiempo de ejecución para reglas de negocio (ej. validación del algoritmo Módulo 11 para RUT chileno, verificación de límites angulares y sanitización de sentencias SQL).
 
-2. **SQLite embebido (`trefilado.db`) frente a motores cliente-servidor externos:**
-   - **Adecuación al dominio:** Proporciona transaccionalidad ACID sin incurrir en latencia de red TCP/IP entre capas. Para volúmenes de 2.000 a 100.000 mediciones, los tiempos de respuesta de consulta son inferiores a 3 milisegundos.
-   - **Mantenibilidad:** El archivo único `trefilado.db` facilita auditorías forenses, copias de seguridad de turno y transporte directo entre entornos sin configuración de servicios externos.
+2. **Turso Cloud (LibSQL) frente a motores cliente-servidor autoadministrados:**
+   - **Adecuación al dominio:** Proporciona transaccionalidad ACID y compatibilidad con SQLite, con persistencia real en la nube independiente de los reinicios en Render.
+   - **Mantenibilidad:** Al ser un servicio gestionado, no requiere administrar un servidor de base de datos propio ni depender de archivos locales.
 
 3. **Recharts en React frente a herramientas BI externas:**
    - **Integración profunda con el estado React:** Permite implementar *cross-filtering* reactivo en memoria cliente sin incurrir en costos de licencias por usuario de Power BI Embedded ni retardos de renderizado mediante iframes pesados.
    
 4. **Tecnologías y alternativas descartadas (Análisis Comparativo):**
 En conformidad con las buenas prácticas de ingeniería y la rúbrica de evaluación, se evaluaron las siguientes alternativas antes de la selección final:
-   - **PostgreSQL (descartado):** Si bien es un motor robusto para alta concurrencia, se descartó por el sobredimensionamiento de infraestructura (administración de un servidor de base de datos externo y configuración de red) para un volumen académico de 2.000 registros. SQLite ofrece latencias menores y portabilidad sin costos operativos.
+   - **PostgreSQL (descartado):** Si bien es un motor robusto para alta concurrencia, se descartó por estar sobredimensionado para un volumen académico de 2.000 registros. Turso Cloud mantiene la compatibilidad con SQLite y ofrece persistencia remota como servicio gestionado.
    - **TypeScript (descartado):** Aunque aporta tipado estático, se descartó para mantener la consistencia estricta con el stack declarado en el informe (JavaScript nativo), reducir la curva de aprendizaje del equipo y agilizar los ciclos de despliegue eliminando la necesidad de transpiladores y configuraciones de `tsconfig`.
    - **Power BI / Tableau (descartado):** Se evaluaron herramientas de BI externas, pero se descartaron debido al alto costo de licenciamiento y la dificultad de integración embebida en un entorno web SPA. Recharts permitió construir un dashboard interactivo (con cross-filtering y drill-down) de forma nativa en React, sin dependencias externas ni iframes pesados.
 
@@ -213,7 +217,7 @@ En conformidad con las buenas prácticas de ingeniería y la rúbrica de evaluac
 ## 9. Explorador de Base de Datos Embebido (Exclusivo Administrador)
 
 Ubicado en la pestaña **"Explorador BD"**, este módulo proporciona una interfaz web equivalente a **DB Browser for SQLite**:
-- **Catálogo de tablas:** Muestra las 9 tablas con el número exacto de filas y el tamaño en disco del archivo `trefilado.db`.
+- **Catálogo de tablas:** Muestra las 9 tablas de Turso Cloud con el número exacto de filas.
 - **Estructura y Claves:** Muestra la definición de cada columna (`INTEGER`, `REAL`, `TEXT`), marcas `PRIMARY KEY`, `NOT NULL`, relaciones `FOREIGN KEY` y definición de índices.
 - **Visualizador de filas:** Tabla interactiva con paginación de registros reales.
 - **Consola SQL Segura:** Permite escribir y ejecutar consultas `SELECT` directas con medición de tiempo de ejecución en milisegundos, limitación automática a 100 filas y bloqueo estricto de cualquier comando destructivo (`INSERT`, `UPDATE`, `DELETE`, `DROP`).
@@ -222,13 +226,13 @@ Ubicado en la pestaña **"Explorador BD"**, este módulo proporciona una interfa
 Para cumplir con las normativas de privacidad y evitar la fuga de información crítica, se implementó un mecanismo de **sanitización de datos sensibles** en el backend:
 1. **Enmascaramiento de Credenciales:** Tanto en la vista previa de la tabla `USUARIO` como en la consola SQL personalizada, el campo `password_hash` (que contiene el hash bcrypt) es interceptado y reemplazado por una insignia de seguridad con el texto **`[OCULTO POR SEGURIDAD]`**.
 2. **Aislamiento de la Regla:** Esta política de censura aplica únicamente al campo sensible de la tabla `USUARIO`. Las demás tablas (Inspecciones, Recetas, Observaciones, etc.) se muestran con su contenido completo para fines de auditoría operacional.
-3. **Protección en Frontend:** La interfaz renderiza el texto censurado con un estilo visual en ámbar (`bg-amber-500/15 text-amber-700 dark:text-amber-400`), notificando al administrador que el campo existe en el esquema SQLite pero su lectura está restringida por política de seguridad.
+3. **Protección en Frontend:** La interfaz renderiza el texto censurado con un estilo visual en ámbar (`bg-amber-500/15 text-amber-700 dark:text-amber-400`), notificando al administrador que el campo existe en el esquema de la base de datos pero su lectura está restringida por política de seguridad.
 
 ---
 
 ## 10. Flujo Real de Recuperación de Contraseña (Tokens en BD y Seguridad)
 
-Para garantizar un estándar corporativo de seguridad sin requerir un servidor SMTP externo en el entorno evaluativo, se implementó un **flujo 100% funcional y persistido en SQLite**:
+Para garantizar un estándar corporativo de seguridad sin requerir un servidor SMTP externo en el entorno evaluativo, se implementó un **flujo 100% funcional y persistido en Turso Cloud**:
 
 ### Arquitectura de Seguridad
 1. **Generación Criptográfica:** El token se genera con `crypto.randomBytes(32).toString('hex')` (64 caracteres hexadecimales de alta entropía).
@@ -255,8 +259,9 @@ Para optimizar la experiencia de usuario y estructurar la gestión de planta con
 - **Contenedor con Pestañas (`AdminPanelView.jsx`):**
   1. **Pestaña 1 — Gestión de Recetas (`CU7`):** Configuración de tolerancias mínimas y máximas (`min < max`), versionado temporal inmutable por vigencia (`vigente_hasta`).
   2. **Pestaña 2 — Gestión de Usuarios (`CU8`):** Control RBAC, validación de RUT chileno con algoritmo Módulo 11 en JavaScript, alta/edición de credenciales y desbloqueo tras bloqueo de 3 intentos fallidos.
-  3. **Pestaña 3 — Explorador de Base de Datos (SQLite):** Catálogo de las 9 tablas, visualizador de esquema con claves foráneas, paginación de filas y consola SQL segura (bloqueo estricto de comandos destructivos).
+  3. **Pestaña 3 — Explorador de Base de Datos (Turso Cloud):** Catálogo de las 9 tablas, visualizador de esquema con claves foráneas, paginación de filas y consola SQL segura (bloqueo estricto de comandos destructivos).
   4. **Botón 4 — Descargar Informe de Auditoría:** Exporta la bitácora de acciones del sistema en formato CSV.
+  5. **Botón 5 — Confirmación de Acciones Destructivas:** Se implementó un modal de confirmación (`ConfirmModal.jsx`) que se muestra antes de deshabilitar un usuario o cerrar la vigencia de una receta, previniendo errores humanos.
 
 ### Control de Acceso y Enrutamiento Protegido
 - **Redirección Post-Login:** Al iniciar sesión con credenciales de `Administrador`, el sistema redirige automáticamente al **Panel de Administración** (`/admin`).
@@ -317,7 +322,7 @@ A partir de la v10, el módulo de observaciones implementa un flujo de validaci�
 
 ## 14. Suite de Pruebas Automatizadas
 
-El proyecto cuenta con **42 pruebas automatizadas** ejecutadas sobre Node.js puro (sin frameworks externos), que cubren los módulos de autenticación, inspecciones, observaciones, recetas, usuarios, auditoría y el manejo de errores HTTP 403:
+El proyecto cuenta con **43 pruebas automatizadas** ejecutadas sobre Node.js puro (sin frameworks externos), que cubren los módulos de autenticación, inspecciones, observaciones, recetas, usuarios, auditoría y el manejo de errores HTTP 403:
 
 ```bash
 npm test
@@ -329,4 +334,4 @@ Las pruebas validan de extremo a extremo los flujos críticos del sistema: auten
 ---
 
 **Aceros AZA S.A. — INACAP 2026**  
-*Rodrigo Mancilla, Lancelot Castro*
+*Lancelot Castro*

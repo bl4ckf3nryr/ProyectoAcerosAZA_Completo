@@ -1,34 +1,38 @@
-# Dependencies
-node_modules/
+# ==========================================
+# .gitignore definitivo - Proyecto Aceros AZA
+# ==========================================
 
-# Environment
+# Dependencias (NUNCA subir node_modules)
+node_modules/
+package-lock.json
+
+# Entorno y secretos
 .env
 .env.local
 .env.*.local
 !.env.example
 
-# Build
+# Builds y compilados
 dist/
 build/
 coverage/
 
-# Database
-db/*.db
+# Base de Datos (Permitimos subir el .db para la demo en Render)
 db/*.db-journal
 
 # Logs
 *.log
 npm-debug.log*
 
-# OS
+# Sistema Operativo
 .DS_Store
 Thumbs.db
 
-# IDE
+# Editores de Código
 .vscode/
 .idea/
 *.swp
 
-# Bun
-bun.lock
-bun.lockb
+# Archivos temporales de Python
+*.pyc
+__pycache__/
