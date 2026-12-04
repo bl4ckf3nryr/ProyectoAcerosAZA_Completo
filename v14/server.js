@@ -110,7 +110,7 @@ async function startServer() {
       status: 'OK',
       sistema: 'Sistema Web de Monitoreo y Trazabilidad del Trefilado',
       empresa: 'Aceros AZA',
-      desarrolladores: ['Lancelot Castro', 'Rodrigo Mancilla'],
+      desarrollador: ['Lancelot Castro'],
       timestamp: new Date().toISOString()
     });
   });
