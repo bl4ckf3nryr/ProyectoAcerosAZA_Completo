@@ -12,4 +12,12 @@ export const DB_PATH = process.env.DB_PATH || path.resolve(process.cwd(), 'db', 
 export const TURSO_DATABASE_URL = process.env.TURSO_DATABASE_URL || '';
 export const TURSO_AUTH_TOKEN = process.env.TURSO_AUTH_TOKEN || '';
 export const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
+export const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS 
+  ? process.env.ALLOWED_ORIGINS.split(',') 
+  : [
+      'https://proyecto-aceros-aza-completo-au5beqkd-lance-prowler.vercel.app',
+      'https://proyecto-aceros-aza-completo.vercel.app',
+      'http://localhost:5173',
+      'http://localhost:3000'
+    ];
 export const LOG_LEVEL = process.env.LOG_LEVEL || 'info';

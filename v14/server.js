@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getDb } from './backend/config/db.js';
@@ -20,14 +21,75 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT || 3000;
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  app.use(cors());
+  // Configuración CORS con lista blanca de orígenes permitidos
+  const rawAllowedOrigins = process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGIN;
+  const allowedOrigins = rawAllowedOrigins
+    ? rawAllowedOrigins.split(',').map((o) => o.trim()).filter(Boolean)
+    : ['http://localhost:5173', 'http://localhost:3000'];
+
+  app.use(
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+
+      // Permitir peticiones sin origen (ej. Postman, cURL, telemetría de servidor)
+      if (!origin) {
+        return callback(null, { origin: true, credentials: true });
+      }
+
+      // Permitir peticiones del mismo host cuando frontend y backend comparten dominio
+      let isSameHost = false;
+      try {
+        const requestHost = req.get('host');
+        if (requestHost && new URL(origin).host === requestHost) {
+          isSameHost = true;
+        }
+      } catch {
+        isSameHost = false;
+      }
+
+      if (isSameHost || allowedOrigins.includes(origin)) {
+        return callback(null, { origin: true, credentials: true });
+      }
+
+      return callback(new Error('No permitido por CORS'));
+    })
+  );
+
+  // Encabezados de seguridad HTTP con Helmet
+  if (isProduction) {
+    app.use(
+      helmet({
+        xFrameOptions: { action: 'deny' },
+        crossOriginResourcePolicy: { policy: 'cross-origin' },
+      })
+    );
+  } else {
+    // En desarrollo local/preview: políticas estrictas completas en toda la API REST
+    app.use(
+      '/api',
+      helmet({
+        xFrameOptions: { action: 'deny' },
+        crossOriginResourcePolicy: { policy: 'cross-origin' },
+      })
+    );
+    // Para Vite dev middleware, mantener encabezados base sin bloquear HMR/iframe de desarrollo
+    app.use(
+      helmet({
+        contentSecurityPolicy: false,
+        xFrameOptions: false,
+        crossOriginResourcePolicy: { policy: 'cross-origin' },
+      })
+    );
+  }
+
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
   console.log('[SISTEMA] Inicializando conexión a base de datos (LibSQL / Turso)...');
   await getDb();
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     await seedDatabase(false);
   }
 
@@ -48,12 +110,10 @@ async function startServer() {
       status: 'OK',
       sistema: 'Sistema Web de Monitoreo y Trazabilidad del Trefilado',
       empresa: 'Aceros AZA',
-      desarrollador: ['Lancelot Castro'],
+      desarrolladores: ['Lancelot Castro', 'Rodrigo Mancilla'],
       timestamp: new Date().toISOString()
     });
   });
-
-  const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -69,7 +129,16 @@ async function startServer() {
       console.log('[SISTEMA] Modo API (producción). Frontend servido por Vercel.');
   }
 
+  // Manejador de errores de CORS para responder JSON 403 controlado
+  app.use((err, _req, res, next) => {
+    if (err && err.message === 'No permitido por CORS') {
+      return res.status(403).json({ error: 'No permitido por CORS' });
+    }
+    return next(err);
+  });
+
   app.listen(PORT, () => {
+    console.log(`[SISTEMA] Servidor corriendo en http://localhost:${PORT}`);
     console.log(`[SISTEMA] Aceros AZA — Monitoreo de Trefilado listo en Node.js + Express (JavaScript).`);
   });
 }
