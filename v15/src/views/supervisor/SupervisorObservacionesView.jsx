@@ -7,7 +7,10 @@ import {
   CheckCircle2,
   XCircle,
   Filter,
-  AlertCircle
+  AlertCircle,
+  Search,
+  ArrowUpDown,
+  MessageSquareText
 } from 'lucide-react';
 import { BadgeEstado } from '../../components/common/BadgeEstado.jsx';
 
@@ -22,6 +25,8 @@ export function SupervisorObservacionesView() {
   const [observaciones, setObservaciones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filtroEstado, setFiltroEstado] = useState('todas');
+  const [ordenFecha, setOrdenFecha] = useState('desc');
+  const [busquedaTexto, setBusquedaTexto] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -78,11 +83,29 @@ export function SupervisorObservacionesView() {
   }, [observaciones]);
 
   const observacionesFiltradas = useMemo(() => {
-    if (filtroEstado === 'todas') return observaciones;
-    return observaciones.filter(
-      (obs) => (obs.estado || 'pendiente').toLowerCase() === filtroEstado
-    );
-  }, [observaciones, filtroEstado]);
+    const termino = busquedaTexto.trim().toLowerCase();
+
+    const filtradas = observaciones.filter((obs) => {
+      const est = (obs.estado || 'pendiente').toLowerCase();
+      const coincideEstado = filtroEstado === 'todas' || est === filtroEstado;
+      if (!coincideEstado) return false;
+
+      if (!termino) return true;
+      const textoObs = (obs.texto || '').toLowerCase();
+      const nombreCompleto = `${obs.nombre_usuario || ''} ${obs.apellido || ''}`.toLowerCase();
+      return textoObs.includes(termino) || nombreCompleto.includes(termino);
+    });
+
+    return [...filtradas].sort((a, b) => {
+      const timeA = new Date(a.fecha_hora).getTime() || 0;
+      const timeB = new Date(b.fecha_hora).getTime() || 0;
+      const diff = ordenFecha === 'asc' ? timeA - timeB : timeB - timeA;
+      if (diff !== 0) return diff;
+      return ordenFecha === 'asc'
+        ? (a.id_observacion || 0) - (b.id_observacion || 0)
+        : (b.id_observacion || 0) - (a.id_observacion || 0);
+    });
+  }, [observaciones, filtroEstado, busquedaTexto, ordenFecha]);
 
   const renderBadgeEstadoObservacion = (estado) => {
     const est = (estado || 'pendiente').toLowerCase();
@@ -112,6 +135,93 @@ export function SupervisorObservacionesView() {
 
   return (
     <div className="space-y-6">
+      {/* Panel de Resumen KPI (4 tarjetas) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => setFiltroEstado('todas')}
+          className={`text-left bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-md flex flex-col justify-between transition cursor-pointer ${
+            filtroEstado === 'todas'
+              ? 'border-orange-500/60 ring-1 ring-orange-500/30'
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Total Observaciones</span>
+            <MessageSquareText size={16} className="text-orange-500 dark:text-orange-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-slate-900 dark:text-white">
+              {conteos.todas}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1">Registros totales en bitácora</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFiltroEstado((prev) => (prev === 'pendiente' ? 'todas' : 'pendiente'))}
+          className={`text-left bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-md flex flex-col justify-between transition cursor-pointer ${
+            filtroEstado === 'pendiente'
+              ? 'border-amber-500/70 ring-1 ring-amber-500/30'
+              : 'border-slate-200 dark:border-slate-800 hover:border-amber-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Pendientes</span>
+            <Clock size={16} className="text-amber-500 dark:text-amber-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-amber-600 dark:text-amber-400">
+              {conteos.pendiente}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1">Por revisar por supervisión</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFiltroEstado((prev) => (prev === 'aprobada' ? 'todas' : 'aprobada'))}
+          className={`text-left bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-md flex flex-col justify-between transition cursor-pointer ${
+            filtroEstado === 'aprobada'
+              ? 'border-emerald-500/70 ring-1 ring-emerald-500/30'
+              : 'border-slate-200 dark:border-slate-800 hover:border-emerald-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Aprobadas</span>
+            <CheckCircle2 size={16} className="text-emerald-500 dark:text-emerald-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+              {conteos.aprobada}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1">Validadas en turno</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFiltroEstado((prev) => (prev === 'rechazada' ? 'todas' : 'rechazada'))}
+          className={`text-left bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-md flex flex-col justify-between transition cursor-pointer ${
+            filtroEstado === 'rechazada'
+              ? 'border-rose-500/70 ring-1 ring-rose-500/30'
+              : 'border-slate-200 dark:border-slate-800 hover:border-rose-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Rechazadas</span>
+            <XCircle size={16} className="text-rose-500 dark:text-rose-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-rose-600 dark:text-rose-400">
+              {conteos.rechazada}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1">Desestimadas en revisión</p>
+        </button>
+      </div>
+
       {/* Encabezado y controles de filtro */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-md space-y-4 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -127,7 +237,7 @@ export function SupervisorObservacionesView() {
           <button
             onClick={loadObs}
             disabled={loading}
-            className="self-start sm:self-auto px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer inline-flex items-center gap-2 text-xs font-semibold"
+            className="self-start sm:self-auto px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer inline-flex items-center gap-2 text-xs font-semibold shrink-0"
             title="Actualizar listado"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin text-orange-500' : ''} />
@@ -135,38 +245,91 @@ export function SupervisorObservacionesView() {
           </button>
         </div>
 
-        {/* Filtro por estado de aprobación */}
-        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
-            <Filter size={14} />
-            <span>Filtrar por estado:</span>
-          </div>
-          {FILTROS_ESTADO.map((item) => {
-            const activo = filtroEstado === item.id;
-            return (
+        {/* Barra de búsqueda, orden y filtro por estado */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="md:col-span-8 relative">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              value={busquedaTexto}
+              onChange={(e) => setBusquedaTexto(e.target.value)}
+              placeholder="Buscar por texto de observación o nombre del operador..."
+              aria-label="Buscar observaciones por texto u operador"
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-hidden focus:border-orange-500"
+            />
+            {busquedaTexto && (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setFiltroEstado(item.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer border flex items-center gap-1.5 ${
-                  activo
-                    ? 'bg-orange-600 text-white border-orange-600 shadow-sm shadow-orange-600/20'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+                onClick={() => setBusquedaTexto('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white text-xs cursor-pointer"
+                title="Limpiar búsqueda"
               >
-                <span>{item.label}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="md:col-span-4 flex items-center gap-2">
+            <label
+              htmlFor="obs-sort-order"
+              className="text-xs font-semibold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 shrink-0"
+            >
+              <ArrowUpDown size={14} />
+              <span>Orden:</span>
+            </label>
+            <select
+              id="obs-sort-order"
+              value={ordenFecha}
+              onChange={(e) => setOrdenFecha(e.target.value)}
+              className="w-full py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500 cursor-pointer"
+            >
+              <option value="desc">Más recientes primero</option>
+              <option value="asc">Más antiguas primero</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Filtro por estado de aprobación */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+              <Filter size={14} />
+              <span>Filtrar por estado:</span>
+            </div>
+            {FILTROS_ESTADO.map((item) => {
+              const activo = filtroEstado === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFiltroEstado(item.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer border flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     activo
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-orange-600 text-white border-orange-600 shadow-sm shadow-orange-600/20'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
-                  {conteos[item.id]}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{item.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
+                      activo
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {conteos[item.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            Mostrando {observacionesFiltradas.length} de {conteos.todas}
+          </span>
         </div>
       </div>
 
@@ -184,10 +347,26 @@ export function SupervisorObservacionesView() {
             Cargando observaciones técnicas...
           </div>
         ) : observacionesFiltradas.length === 0 ? (
-          <div className="w-full py-12 text-center text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-            {filtroEstado === 'todas'
-              ? 'No hay observaciones registradas en la bitácora.'
-              : `No existen observaciones en estado "${FILTROS_ESTADO.find((f) => f.id === filtroEstado)?.label}".`}
+          <div className="w-full py-12 px-4 text-center text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-3">
+            <p className="text-sm">
+              {busquedaTexto.trim()
+                ? `No se encontraron observaciones que coincidan con "${busquedaTexto.trim()}".`
+                : filtroEstado === 'todas'
+                  ? 'No hay observaciones registradas en la bitácora.'
+                  : `No existen observaciones en estado "${FILTROS_ESTADO.find((f) => f.id === filtroEstado)?.label}".`}
+            </p>
+            {(busquedaTexto.trim() || filtroEstado !== 'todas') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBusquedaTexto('');
+                  setFiltroEstado('todas');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
         ) : (
           observacionesFiltradas.map((obs) => {

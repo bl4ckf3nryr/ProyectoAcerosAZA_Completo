@@ -2,6 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { BadgeEstado } from '../../components/common/BadgeEstado.jsx';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  CartesianGrid,
+} from 'recharts';
 import { 
   Filter, 
   Download, 
@@ -11,7 +21,12 @@ import {
   ChevronRight, 
   X, 
   Check, 
-  Send
+  Send,
+  Layers,
+  CheckCircle2,
+  XCircle,
+  Percent,
+  BarChart3
 } from 'lucide-react';
 
 export function SupervisorHistoricoView() {
@@ -23,6 +38,16 @@ export function SupervisorHistoricoView() {
   const [pagina, setPagina] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
   const [limite] = useState(20);
+  const [exportingCsv, setExportingCsv] = useState(false);
+
+  const [summaryKpis, setSummaryKpis] = useState({
+    total_inspecciones: 0,
+    total_aprobadas: 0,
+    total_rechazadas: 0,
+    total_sin_receta: 0,
+    tasa_aprobacion: 0,
+  });
+  const [loadingSummary, setLoadingSummary] = useState(true);
 
   const [lotes, setLotes] = useState([]);
   const [recetas, setRecetas] = useState([]);
@@ -58,18 +83,41 @@ export function SupervisorHistoricoView() {
     loadMeta();
   }, []);
 
+  const buildFilterParams = () => ({
+    fecha_desde: filtroFechaDesde || undefined,
+    fecha_hasta: filtroFechaHasta || undefined,
+    id_lote: filtroLote || undefined,
+    id_receta: filtroReceta || undefined,
+    estado: filtroEstado || undefined,
+    id_turno: filtroTurno || undefined,
+  });
+
+  const cargarResumen = async () => {
+    setLoadingSummary(true);
+    try {
+      const res = await api.getDashboardSummary(buildFilterParams());
+      const kpis = res?.kpis || {};
+      setSummaryKpis({
+        total_inspecciones: Number(kpis.total_inspecciones || 0),
+        total_aprobadas: Number(kpis.total_aprobadas || 0),
+        total_rechazadas: Number(kpis.total_rechazadas || 0),
+        total_sin_receta: Number(kpis.total_sin_receta || 0),
+        tasa_aprobacion: Number(kpis.tasa_aprobacion || 0),
+      });
+    } catch (err) {
+      console.error('[HISTORICO] Error al cargar resumen KPI:', err);
+    } finally {
+      setLoadingSummary(false);
+    }
+  };
+
   const cargarHistorico = async () => {
     setLoading(true);
     try {
       const res = await api.getHistorico({
         page: pagina,
         limit: limite,
-        fecha_desde: filtroFechaDesde || undefined,
-        fecha_hasta: filtroFechaHasta || undefined,
-        id_lote: filtroLote || undefined,
-        id_receta: filtroReceta || undefined,
-        estado: filtroEstado || undefined,
-        id_turno: filtroTurno || undefined,
+        ...buildFilterParams(),
         sort_by: sortBy,
         order: sortOrder,
       });
@@ -83,6 +131,10 @@ export function SupervisorHistoricoView() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    cargarResumen();
+  }, [filtroFechaDesde, filtroFechaHasta, filtroLote, filtroReceta, filtroEstado, filtroTurno]);
 
   useEffect(() => {
     cargarHistorico();
@@ -142,48 +194,124 @@ export function SupervisorHistoricoView() {
     }
   };
 
-  const exportarCSV = () => {
-    if (inspecciones.length === 0) return;
+  const exportarCSV = async () => {
+    if (total === 0 && inspecciones.length === 0) return;
 
-    const headers = [
-      'ID Inspección',
-      'Fecha y Hora (ISO)',
-      'Ángulo (°)',
-      'Estado',
-      'Lote',
-      'Batch',
-      'Receta',
-      'Límite Mínimo',
-      'Límite Máximo',
-      'Turno',
-      'Observaciones',
-    ];
+    setExportingCsv(true);
+    try {
+      let registrosExportar = inspecciones;
+      const filterParams = buildFilterParams();
 
-    const rows = inspecciones.map(i => [
-      i.id_inspeccion,
-      i.fecha_hora,
-      i.angulo,
-      i.estado,
-      i.lote_correlativo,
-      i.batch_correlativo,
-      `"${i.nombre_receta || 'Sin Receta'}"`,
-      i.limite_minimo ?? '',
-      i.limite_maximo ?? '',
-      i.turno_nombre,
-      i.total_observaciones,
-    ]);
+      if (total > 0) {
+        const pageSize = 100;
+        const firstPage = await api.getHistorico({
+          page: 1,
+          limit: pageSize,
+          ...filterParams,
+          sort_by: sortBy,
+          order: sortOrder,
+        });
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+        const acumulados = [...(firstPage.inspecciones || [])];
+        const pagesNeeded = firstPage.total_paginas || 1;
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `trazabilidad_trefilado_aza_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+        for (let p = 2; p <= pagesNeeded; p += 1) {
+          const nextPage = await api.getHistorico({
+            page: p,
+            limit: pageSize,
+            ...filterParams,
+            sort_by: sortBy,
+            order: sortOrder,
+          });
+          acumulados.push(...(nextPage.inspecciones || []));
+        }
+        registrosExportar = acumulados;
+      }
+
+      if (registrosExportar.length === 0) return;
+
+      const headers = [
+        'ID Inspección',
+        'Fecha y Hora (ISO)',
+        'Ángulo (°)',
+        'Estado',
+        'Lote',
+        'Batch',
+        'Receta',
+        'Límite Mínimo',
+        'Límite Máximo',
+        'Turno',
+        'Observaciones',
+      ];
+
+      const rows = registrosExportar.map((i) => [
+        i.id_inspeccion,
+        i.fecha_hora,
+        i.angulo,
+        i.estado,
+        i.lote_correlativo,
+        i.batch_correlativo,
+        `"${i.nombre_receta || 'Sin Receta'}"`,
+        i.limite_minimo ?? '',
+        i.limite_maximo ?? '',
+        i.turno_nombre,
+        i.total_observaciones,
+      ]);
+
+      const csvContent =
+        'data:text/csv;charset=utf-8,\uFEFF' +
+        [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `trazabilidad_trefilado_aza_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      console.error('[HISTORICO] Error al exportar CSV:', err);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
+  const totalResumen = summaryKpis.total_inspecciones || 0;
+  const pctAprobado = totalResumen > 0 ? Math.round((summaryKpis.total_aprobadas / totalResumen) * 100) : 0;
+  const pctRechazado = totalResumen > 0 ? Math.round((summaryKpis.total_rechazadas / totalResumen) * 100) : 0;
+  const pctSinReceta = totalResumen > 0 ? Math.round((summaryKpis.total_sin_receta / totalResumen) * 100) : 0;
+
+  const distribucionEstadosData = [
+    {
+      categoria: 'Distribución',
+      aprobado: summaryKpis.total_aprobadas,
+      rechazado: summaryKpis.total_rechazadas,
+      sin_receta: summaryKpis.total_sin_receta,
+    },
+  ];
+
+  const renderDistribucionTooltip = ({ active, payload }) => {
+    if (!active || !payload || payload.length === 0) return null;
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 shadow-lg text-xs text-slate-900 dark:text-slate-100 space-y-1">
+        <p className="font-semibold text-slate-900 dark:text-white">
+          Distribución de Estados ({totalResumen} inspecciones)
+        </p>
+        {payload.map((entry) => {
+          const val = Number(entry.value || 0);
+          const pct = totalResumen > 0 ? ((val / totalResumen) * 100).toFixed(1) : '0.0';
+          return (
+            <div key={entry.dataKey} className="flex items-center justify-between gap-4 font-mono tabular-nums">
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: entry.color }} />
+                <span>{entry.name}:</span>
+              </span>
+              <span className="font-semibold">{val} ({pct}%)</span>
+            </div>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -195,32 +323,151 @@ export function SupervisorHistoricoView() {
             <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">Histórico de Trazabilidad</h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Registro inmutable de 2.000+ inspecciones con filtros combinables y bitácora técnica
+            Registro inmutable de inspecciones con filtros combinables, resumen estadístico y bitácora técnica
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={exportarCSV}
-            disabled={inspecciones.length === 0}
-            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-50"
+            disabled={(total === 0 && inspecciones.length === 0) || exportingCsv}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Download size={14} />
-            <span>Exportar CSV</span>
+            <span>{exportingCsv ? 'Exportando...' : 'Exportar CSV'}</span>
           </button>
         </div>
       </div>
 
+      {/* Panel de Resumen KPI */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-md flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Total Inspecciones</span>
+            <Layers size={16} className="text-orange-500 dark:text-orange-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-slate-900 dark:text-white">
+              {loadingSummary ? '—' : summaryKpis.total_inspecciones}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1">Registros bajo filtros aplicados</p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-md flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Aprobadas</span>
+            <CheckCircle2 size={16} className="text-emerald-500 dark:text-emerald-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+              {loadingSummary ? '—' : summaryKpis.total_aprobadas}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1 font-mono tabular-nums">
+            {pctAprobado}% del total filtrado
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-md flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Rechazadas</span>
+            <XCircle size={16} className="text-rose-500 dark:text-rose-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-rose-600 dark:text-rose-400">
+              {loadingSummary ? '—' : summaryKpis.total_rechazadas}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-500 mt-1 font-mono tabular-nums">
+            {pctRechazado}% del total filtrado
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-md flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Tasa de Aprobación</span>
+            <Percent size={16} className="text-emerald-500 dark:text-emerald-400 shrink-0" />
+          </div>
+          <div className="mt-2">
+            <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-slate-900 dark:text-white">
+              {loadingSummary ? '—' : `${summaryKpis.tasa_aprobacion}%`}
+            </span>
+          </div>
+          <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
+            <div
+              className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.max(0, summaryKpis.tasa_aprobacion))}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Gráfico de Barras Apiladas: Distribución de Estados */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-md space-y-3 transition-colors">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <BarChart3 size={16} className="text-orange-500 dark:text-orange-400" />
+              <span>Distribución de Estados (Barras Apiladas)</span>
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Proporción acumulada de inspecciones aprobadas, rechazadas y sin receta según filtros activos
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+              Aprobado: {summaryKpis.total_aprobadas} ({pctAprobado}%)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="text-rose-600 dark:text-rose-400 font-semibold">
+              Rechazado: {summaryKpis.total_rechazadas} ({pctRechazado}%)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+              Sin Receta: {summaryKpis.total_sin_receta} ({pctSinReceta}%)
+            </span>
+          </div>
+        </div>
+
+        {totalResumen === 0 && !loadingSummary ? (
+          <div className="h-28 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+            No existen inspecciones para graficar con los filtros actuales.
+          </div>
+        ) : (
+          <div className="h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={distribucionEstadosData}
+                layout="vertical"
+                margin={{ top: 6, right: 20, left: 4, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" strokeOpacity={0.25} />
+                <XAxis type="number" stroke="#64748b" fontSize={11} domain={[0, totalResumen || 'auto']} />
+                <YAxis type="category" dataKey="categoria" stroke="#64748b" fontSize={11} width={88} />
+                <Tooltip content={renderDistribucionTooltip} />
+                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '4px' }} />
+                <Bar dataKey="aprobado" name="Aprobado" stackId="estados" fill="#10b981" barSize={32} />
+                <Bar dataKey="rechazado" name="Rechazado" stackId="estados" fill="#ef4444" barSize={32} />
+                <Bar dataKey="sin_receta" name="Sin Receta" stackId="estados" fill="#f59e0b" barSize={32} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
       {/* Panel de Filtros Combinables */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <Filter size={15} className="text-orange-400" />
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-md space-y-4 transition-colors">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            <Filter size={15} className="text-orange-500 dark:text-orange-400" />
             <span>Filtros Combinables del Histórico</span>
           </div>
           <button
             onClick={limpiarFiltros}
-            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition cursor-pointer"
+            className="text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center gap-1 transition cursor-pointer"
           >
             <RotateCcw size={13} />
             <span>Limpiar filtros</span>
@@ -229,31 +476,31 @@ export function SupervisorHistoricoView() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Fecha Desde</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Fecha Desde</label>
             <input
               type="date"
               value={filtroFechaDesde}
               onChange={(e) => { setFiltroFechaDesde(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Fecha Hasta</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Fecha Hasta</label>
             <input
               type="date"
               value={filtroFechaHasta}
               onChange={(e) => { setFiltroFechaHasta(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Lote</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Lote</label>
             <select
               value={filtroLote}
               onChange={(e) => { setFiltroLote(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             >
               <option value="">Todos los lotes ({lotes.length})</option>
               {lotes.map(l => (
@@ -263,11 +510,11 @@ export function SupervisorHistoricoView() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Receta</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Receta</label>
             <select
               value={filtroReceta}
               onChange={(e) => { setFiltroReceta(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             >
               <option value="">Todas las recetas</option>
               <option value="null">Sin Receta asignada</option>
@@ -280,11 +527,11 @@ export function SupervisorHistoricoView() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Estado</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Estado</label>
             <select
               value={filtroEstado}
               onChange={(e) => { setFiltroEstado(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             >
               <option value="">Todos los estados</option>
               <option value="aprobado">Aprobado</option>
@@ -294,11 +541,11 @@ export function SupervisorHistoricoView() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Turno</label>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Turno</label>
             <select
               value={filtroTurno}
               onChange={(e) => { setFiltroTurno(e.target.value); setPagina(1); }}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-hidden focus:border-orange-500"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             >
               <option value="">Todos los turnos</option>
               {turnos.map(t => (
@@ -308,80 +555,80 @@ export function SupervisorHistoricoView() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-slate-850">
-          <span>Total registros filtrados: <strong className="text-white font-mono">{total}</strong></span>
-          <span className="font-mono text-slate-400">Página {pagina} de {totalPaginas}</span>
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <span>Total registros filtrados: <strong className="text-slate-900 dark:text-white font-mono tabular-nums">{total}</strong></span>
+          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">Página {pagina} de {totalPaginas}</span>
         </div>
       </div>
 
       {/* Tabla de Resultados */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-md overflow-hidden transition-colors">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={() => { setSortBy('id_inspeccion'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
+              <tr className="bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider">
+                <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => { setSortBy('id_inspeccion'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
                   ID
                 </th>
-                <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={() => { setSortBy('fecha_hora'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
+                <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => { setSortBy('fecha_hora'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
                   Fecha y Hora
                 </th>
                 <th className="py-3 px-4">Lote / Turno</th>
                 <th className="py-3 px-4">Batch</th>
                 <th className="py-3 px-4">Receta de Trefilado</th>
-                <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={() => { setSortBy('angulo'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
+                <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => { setSortBy('angulo'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
                   Ángulo Medido
                 </th>
                 <th className="py-3 px-4">Tolerancia</th>
-                <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={() => { setSortBy('estado'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
+                <th className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white" onClick={() => { setSortBy('estado'); setSortOrder(sortOrder === 'ASC' ? 'DESC' : 'ASC'); }}>
                   Estado
                 </th>
                 <th className="py-3 px-4 text-center">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex items-center justify-center gap-2">
                       <div className="w-4 h-4 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-                      <span>Cargando datos de SQLite (trefilado.db)...</span>
+                      <span>Cargando registros históricos...</span>
                     </div>
                   </td>
                 </tr>
               ) : inspecciones.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     No se encontraron inspecciones que coincidan con los filtros aplicados.
                   </td>
                 </tr>
               ) : (
                 inspecciones.map((row) => (
-                  <tr key={row.id_inspeccion} className="hover:bg-slate-800/40 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-300">
+                  <tr key={row.id_inspeccion} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                    <td className="py-3 px-4 font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300">
                       #{row.id_inspeccion}
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
                       {new Date(row.fecha_hora).toLocaleString('es-CL')}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-semibold text-slate-200">{row.lote_correlativo}</div>
-                      <div className="text-[10px] text-slate-400">Turno {row.turno_nombre}</div>
+                      <div className="font-semibold text-slate-900 dark:text-slate-200">{row.lote_correlativo}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Turno {row.turno_nombre}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
+                    <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
                       {row.batch_correlativo}
                     </td>
                     <td className="py-3 px-4">
                       {row.nombre_receta ? (
-                        <div className="font-medium text-slate-200">{row.nombre_receta}</div>
+                        <div className="font-medium text-slate-800 dark:text-slate-200">{row.nombre_receta}</div>
                       ) : (
-                        <span className="text-amber-400 font-mono italic">Sin Receta</span>
+                        <span className="text-amber-600 dark:text-amber-400 font-mono italic">Sin Receta</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-sm text-orange-400">
+                    <td className="py-3 px-4 font-mono tabular-nums font-bold text-sm text-orange-600 dark:text-orange-400">
                       {row.angulo}°
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       {row.limite_minimo ? `[${row.limite_minimo}° — ${row.limite_maximo}°]` : '—'}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -392,8 +639,8 @@ export function SupervisorHistoricoView() {
                         onClick={() => handleOpenObservaciones(row)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                           row.total_observaciones > 0
-                            ? 'bg-orange-500/15 text-orange-400 border border-orange-500/30 hover:bg-orange-500/25'
-                            : 'bg-slate-800 text-slate-400 border border-slate-700 hover:text-white hover:bg-slate-750'
+                            ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30 hover:bg-orange-500/25'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-700'
                         }`}
                         title="Ver o registrar observaciones"
                       >
