@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query, queryOne } from '../../config/db.js';
-import { authenticateJWT } from '../../shared/middlewares/auth.middleware.js';
+import { authenticateJWT, requireRole } from '../../shared/middlewares/auth.middleware.js';
 
 export const dashboardRouter = Router();
 
@@ -303,3 +303,95 @@ dashboardRouter.get('/drilldown', authenticateJWT, async (req, res) => {
     res.status(500).json({ error: 'Error al consultar drilldown' });
   }
 });
+
+/**
+ * GET /api/dashboard/desempeno-operadores
+ * Comparativa de desempeño por operador (Supervisor y Administrador)
+ */
+dashboardRouter.get(
+  '/desempeno-operadores',
+  authenticateJWT,
+  requireRole('Supervisor', 'Administrador'),
+  async (req, res) => {
+    try {
+      const { fecha_desde, fecha_hasta, id_receta, estado, id_turno, id_lote } = req.query;
+
+      const loteJoinConditions = [];
+      const loteJoinParams = [];
+      if (id_turno) {
+        loteJoinConditions.push('l.id_turno = ?');
+        loteJoinParams.push(Number(id_turno));
+      }
+      if (id_lote) {
+        loteJoinConditions.push('l.id_lote = ?');
+        loteJoinParams.push(Number(id_lote));
+      }
+
+      const inspJoinConditions = [];
+      const inspJoinParams = [];
+      if (fecha_desde) {
+        inspJoinConditions.push('datetime(i.fecha_hora) >= datetime(?)');
+        inspJoinParams.push(fecha_desde);
+      }
+      if (fecha_hasta) {
+        inspJoinConditions.push('datetime(i.fecha_hora) <= datetime(?)');
+        inspJoinParams.push(fecha_hasta);
+      }
+      if (id_receta) {
+        if (id_receta === 'null' || id_receta === '0') {
+          inspJoinConditions.push('i.id_receta IS NULL');
+        } else {
+          inspJoinConditions.push('i.id_receta = ?');
+          inspJoinParams.push(Number(id_receta));
+        }
+      }
+      if (estado) {
+        inspJoinConditions.push('i.estado = ?');
+        inspJoinParams.push(estado);
+      }
+
+      const loteJoinSql = loteJoinConditions.length > 0 ? `AND ${loteJoinConditions.join(' AND ')}` : '';
+      const inspJoinSql = inspJoinConditions.length > 0 ? `AND ${inspJoinConditions.join(' AND ')}` : '';
+
+      const sql = `
+        SELECT
+          u.id_usuario,
+          u.nombre_usuario AS nombre_operador,
+          COUNT(i.id_inspeccion) AS total_inspecciones,
+          SUM(CASE WHEN i.estado = 'aprobado' THEN 1 ELSE 0 END) AS aprobadas,
+          SUM(CASE WHEN i.estado = 'rechazado' THEN 1 ELSE 0 END) AS rechazadas
+        FROM USUARIO u
+        LEFT JOIN LOTE l ON u.id_usuario = l.id_usuario ${loteJoinSql}
+        LEFT JOIN BATCH b ON l.id_lote = b.id_lote
+        LEFT JOIN INSPECCION i ON b.id_batch = i.id_batch ${inspJoinSql}
+        WHERE u.id_rol = 3
+        GROUP BY u.id_usuario, u.nombre_usuario
+        ORDER BY u.id_usuario ASC;
+      `;
+
+      const rows = await query(sql, [...loteJoinParams, ...inspJoinParams]);
+
+      const result = rows.map((row) => {
+        const total = Number(row.total_inspecciones || 0);
+        const aprobadas = Number(row.aprobadas || 0);
+        const rechazadas = Number(row.rechazadas || 0);
+        const porcentajeAprobacion = total > 0 ? Math.round((aprobadas / total) * 100) : 0;
+        const porcentajeRechazo = total > 0 ? Math.round((rechazadas / total) * 100) : 0;
+
+        return {
+          nombre_operador: row.nombre_operador,
+          total_inspecciones: total,
+          aprobadas,
+          rechazadas,
+          porcentaje_aprobacion: porcentajeAprobacion,
+          porcentaje_rechazo: porcentajeRechazo
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      console.error('[DASHBOARD] Error en desempeno-operadores:', err);
+      res.status(500).json({ error: 'Error al consultar desempeño comparativo por operador' });
+    }
+  }
+);

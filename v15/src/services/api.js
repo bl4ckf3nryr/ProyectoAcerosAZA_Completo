@@ -240,6 +240,15 @@ export const api = {
     return request(`/dashboard/drilldown?${query.toString()}`);
   },
 
+  getDashboardDesempenoOperadores: (params = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && val !== '') query.append(key, String(val));
+    });
+    const qs = query.toString();
+    return request(`/dashboard/desempeno-operadores${qs ? `?${qs}` : ''}`);
+  },
+
   // Base de Datos (Admin)
   getDbTables: () => request('/database/tables'),
 

@@ -48,9 +48,11 @@ CREATE TABLE IF NOT EXISTS TURNO (
 CREATE TABLE IF NOT EXISTS LOTE (
     id_lote INTEGER PRIMARY KEY AUTOINCREMENT,
     id_turno INTEGER NOT NULL,
+    id_usuario INTEGER,
     correlativo TEXT NOT NULL UNIQUE,
     fecha_creacion TEXT NOT NULL,
-    FOREIGN KEY (id_turno) REFERENCES TURNO(id_turno) ON UPDATE CASCADE ON DELETE RESTRICT
+    FOREIGN KEY (id_turno) REFERENCES TURNO(id_turno) ON UPDATE CASCADE ON DELETE RESTRICT,
+    FOREIGN KEY (id_usuario) REFERENCES USUARIO(id_usuario) ON UPDATE CASCADE ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS BATCH (
@@ -161,6 +163,31 @@ async function applyMigrations(libsqlClient) {
         "ALTER TABLE OBSERVACION ADD COLUMN estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'aprobada', 'rechazada'));"
       );
       await libsqlClient.execute("UPDATE OBSERVACION SET estado = 'pendiente' WHERE estado IS NULL;");
+    }
+
+    const loteTableInfo = await libsqlClient.execute('PRAGMA table_info(LOTE);');
+    const loteCols = (loteTableInfo.rows || []).map((col) => col.name);
+    if (loteCols.length > 0) {
+      if (!loteCols.includes('id_usuario')) {
+        console.log('[DB] Aplicando migración 006: agregando columna id_usuario a LOTE...');
+        await libsqlClient.execute(
+          'ALTER TABLE LOTE ADD COLUMN id_usuario INTEGER REFERENCES USUARIO(id_usuario) ON UPDATE CASCADE ON DELETE SET NULL;'
+        );
+        // Asignar operadores existentes (3, 4, 5) a lotes históricos sin operador
+        await libsqlClient.execute(`
+          UPDATE LOTE
+          SET id_usuario = CASE ((id_lote - 1) % 3) WHEN 0 THEN 3 WHEN 1 THEN 4 ELSE 5 END
+          WHERE id_usuario IS NULL
+            AND (SELECT COUNT(*) FROM USUARIO WHERE id_usuario IN (3, 4, 5)) = 3;
+        `);
+        await libsqlClient.execute(`
+          UPDATE LOTE
+          SET id_usuario = (SELECT id_usuario FROM USUARIO WHERE id_rol = 3 ORDER BY id_usuario ASC LIMIT 1)
+          WHERE id_usuario IS NULL
+            AND EXISTS (SELECT 1 FROM USUARIO WHERE id_rol = 3);
+        `);
+      }
+      await libsqlClient.execute('CREATE INDEX IF NOT EXISTS idx_lote_usuario ON LOTE (id_usuario);');
     }
   } catch (err) {
     console.error('[DB] Error verificando o aplicando migraciones en LibSQL:', err);

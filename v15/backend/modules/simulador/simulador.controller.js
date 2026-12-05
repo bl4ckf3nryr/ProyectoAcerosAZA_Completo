@@ -4,23 +4,72 @@ import { SERVICE_TOKEN } from '../../shared/middlewares/auth.middleware.js';
 
 export const simuladorRouter = Router();
 
+async function resolveOperadorId(preferredUserId) {
+  if (preferredUserId) {
+    const userExists = await queryOne(
+      'SELECT id_usuario FROM USUARIO WHERE id_usuario = ? AND habilitado = 1;',
+      [Number(preferredUserId)]
+    );
+    if (userExists) return Number(userExists.id_usuario);
+  }
+
+  const operadores = await query(
+    'SELECT id_usuario FROM USUARIO WHERE id_rol = 3 AND habilitado = 1 ORDER BY id_usuario ASC;'
+  );
+  if (operadores.length > 0) {
+    return Number(operadores[Math.floor(Math.random() * operadores.length)].id_usuario);
+  }
+
+  const anyUser = await queryOne('SELECT id_usuario FROM USUARIO ORDER BY id_usuario ASC LIMIT 1;');
+  return anyUser ? Number(anyUser.id_usuario) : null;
+}
+
 /**
  * POST /api/simulador/disparar
  */
-simuladorRouter.post('/disparar', async (_req, res) => {
+simuladorRouter.post('/disparar', async (req, res) => {
   try {
-    const lote = await queryOne('SELECT id_lote, correlativo FROM LOTE ORDER BY id_lote DESC LIMIT 1;');
-    if (!lote) {
-      res.status(400).json({ error: 'No hay lotes registrados para asociar la inspección simulada' });
-      return;
+    let lote = await queryOne('SELECT id_lote, id_usuario, correlativo FROM LOTE ORDER BY id_lote DESC LIMIT 1;');
+
+    // Si no existen lotes o se solicita explícitamente un lote nuevo, crear uno con operador asignado
+    if (!lote || req.body?.crear_lote === true) {
+      const turno = await queryOne('SELECT id_turno FROM TURNO ORDER BY id_turno ASC LIMIT 1;');
+      if (!turno) {
+        res.status(400).json({ error: 'No hay turnos configurados para crear un lote simulado' });
+        return;
+      }
+
+      const idUsuario = await resolveOperadorId(req.body?.id_usuario);
+      const countRes = await queryOne('SELECT COALESCE(MAX(id_lote), 0) AS max_id FROM LOTE;');
+      const nextNum = Number(countRes?.max_id || 0) + 1;
+      const correlativoLote = `LOT-2026-${String(nextNum).padStart(3, '0')}`;
+      const nowIsoLote = new Date().toISOString();
+
+      const insertLoteRes = await run(
+        'INSERT INTO LOTE (id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?);',
+        [Number(turno.id_turno), idUsuario, correlativoLote, nowIsoLote]
+      );
+      const newLoteId = Number(insertLoteRes.lastInsertRowid);
+      const correlativoBatch = `BAT-${String(nextNum).padStart(3, '0')}-A`;
+      await run('INSERT INTO BATCH (id_lote, correlativo) VALUES (?, ?);', [newLoteId, correlativoBatch]);
+
+      lote = { id_lote: newLoteId, id_usuario: idUsuario, correlativo: correlativoLote };
+    } else if (!lote.id_usuario) {
+      const idUsuario = await resolveOperadorId(req.body?.id_usuario);
+      if (idUsuario) {
+        await run('UPDATE LOTE SET id_usuario = ? WHERE id_lote = ?;', [idUsuario, lote.id_lote]);
+        lote.id_usuario = idUsuario;
+      }
     }
 
-    const batches = await query('SELECT id_batch, correlativo FROM BATCH WHERE id_lote = ? ORDER BY id_batch ASC;', [lote.id_lote]);
-    const batch = batches.length > 0 ? batches[Math.floor(Math.random() * batches.length)] : null;
-    if (!batch) {
-      res.status(400).json({ error: 'No hay batches registrados para el lote' });
-      return;
+    let batches = await query('SELECT id_batch, correlativo FROM BATCH WHERE id_lote = ? ORDER BY id_batch ASC;', [lote.id_lote]);
+    if (batches.length === 0) {
+      const correlativoBatch = `BAT-${String(lote.id_lote).padStart(3, '0')}-A`;
+      const insertBatchRes = await run('INSERT INTO BATCH (id_lote, correlativo) VALUES (?, ?);', [lote.id_lote, correlativoBatch]);
+      batches = [{ id_batch: Number(insertBatchRes.lastInsertRowid), correlativo: correlativoBatch }];
     }
+
+    const batch = batches[Math.floor(Math.random() * batches.length)];
 
     const recetas = await query('SELECT id_receta, nombre_receta, limite_minimo, limite_maximo FROM RECETA WHERE vigente_hasta IS NULL;');
     const tipo = Math.random();
@@ -67,6 +116,7 @@ simuladorRouter.post('/disparar', async (_req, res) => {
         angulo,
         estado,
         id_lote: lote.id_lote,
+        id_usuario_lote: lote.id_usuario ?? null,
         lote_correlativo: lote.correlativo,
         id_batch: batch.id_batch,
         batch_correlativo: batch.correlativo,

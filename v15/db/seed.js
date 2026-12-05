@@ -114,20 +114,22 @@ export async function seedDatabase(force = false) {
     { sql: 'INSERT INTO TURNO (id_turno, nombre, hora_inicio, hora_fin) VALUES (?, ?, ?, ?);', args: [3, 'Noche', '00:00', '08:00'] }
   ]);
 
-  // 5. LOTES (50 lotes)
+  // 5. LOTES (50 lotes con operador responsable asignado)
   const now = new Date('2026-10-12T10:00:00Z');
   const lotesFechas = [];
   const loteStmts = [];
-  const insertLoteSql = 'INSERT INTO LOTE (id_lote, id_turno, correlativo, fecha_creacion) VALUES (?, ?, ?, ?);';
+  const operadoresIds = [3, 4, 5];
+  const insertLoteSql = 'INSERT INTO LOTE (id_lote, id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?, ?);';
 
   for (let l = 1; l <= 50; l++) {
     const turnoId = ((l - 1) % 3) + 1;
+    const idUsuario = operadoresIds[Math.floor(Math.random() * operadoresIds.length)];
     const daysAgo = Math.floor(((50 - l) / 50) * 60);
     const date = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000);
     const correlativo = `LOT-2026-${String(l).padStart(3, '0')}`;
     const isoDate = date.toISOString();
     lotesFechas.push(isoDate);
-    loteStmts.push({ sql: insertLoteSql, args: [l, turnoId, correlativo, isoDate] });
+    loteStmts.push({ sql: insertLoteSql, args: [l, turnoId, idUsuario, correlativo, isoDate] });
   }
   await batch(loteStmts);
 

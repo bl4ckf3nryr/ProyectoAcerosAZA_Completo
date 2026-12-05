@@ -1,8 +1,7 @@
 /**
  * Pruebas Unitarias e Integración para los Endpoints Críticos (JavaScript puro)
  * Sistema Web de Monitoreo y Trazabilidad del Trefilado — Aceros AZA
- * Equipo: Lancelot Castro, Rodrigo Mancilla
- */
+ * Equipo: Lancelot Castro */
 
 import { getDb, query, queryOne, run } from '../backend/config/db.js';
 import { seedDatabase } from '../db/seed.js';
@@ -234,6 +233,33 @@ async function runTests() {
   assert(audInsertedRes?.nombre_usuario === 'admin', 'JOIN entre AUDITORIA y USUARIO resuelve el nombre del usuario');
 
   await run('DELETE FROM AUDITORIA WHERE id = ?;', [audInsertedRes.id]);
+
+  // 13. Comparativa de Desempeño por Operador (v15.2)
+  console.log('\n[13. Comparativa de Desempeño por Operador (LOTE.id_usuario)]');
+  const loteColInfo = await query('PRAGMA table_info(LOTE);');
+  const loteCols = loteColInfo.map((c) => c.name);
+  assert(loteCols.includes('id_usuario'), 'Columna id_usuario existe en la tabla LOTE');
+
+  const lotesConOpRes = await queryOne('SELECT COUNT(*) as total FROM LOTE WHERE id_usuario IS NOT NULL;');
+  assert(Number(lotesConOpRes?.total ?? 0) >= 50, `Lotes poseen operador asignado (total con id_usuario: ${lotesConOpRes?.total})`);
+
+  const opPerfRows = await query(`
+    SELECT
+      u.nombre_usuario AS nombre_operador,
+      COUNT(i.id_inspeccion) AS total_inspecciones,
+      SUM(CASE WHEN i.estado = 'aprobado' THEN 1 ELSE 0 END) AS aprobadas,
+      SUM(CASE WHEN i.estado = 'rechazado' THEN 1 ELSE 0 END) AS rechazadas
+    FROM USUARIO u
+    LEFT JOIN LOTE l ON u.id_usuario = l.id_usuario
+    LEFT JOIN BATCH b ON l.id_lote = b.id_lote
+    LEFT JOIN INSPECCION i ON b.id_batch = i.id_batch
+    WHERE u.id_rol = 3
+    GROUP BY u.id_usuario, u.nombre_usuario
+    ORDER BY u.id_usuario ASC;
+  `);
+  assert(opPerfRows.length === 3, `Consulta comparativa devuelve los 3 operadores del sistema (encontrados: ${opPerfRows.length})`);
+  const totalInspPorOps = opPerfRows.reduce((acc, r) => acc + Number(r.total_inspecciones || 0), 0);
+  assert(totalInspPorOps >= 2000, `Total de inspecciones agrupadas por operador cubre el histórico (${totalInspPorOps})`);
 
   console.log('\n========================================================');
   console.log(` RESULTADOS FINALES: ${passed} PASADAS | ${failed} FALLIDAS`);

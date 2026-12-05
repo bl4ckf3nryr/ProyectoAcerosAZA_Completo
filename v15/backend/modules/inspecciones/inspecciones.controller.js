@@ -261,6 +261,72 @@ inspeccionesRouter.get('/:id', authenticateJWT, async (req, res) => {
 });
 
 /**
+ * POST /api/inspecciones/lotes
+ * Crear un nuevo lote asignando id_usuario válido (operador autenticado o primero disponible)
+ */
+inspeccionesRouter.post('/lotes', authenticateServiceOrUser, async (req, res) => {
+  const { id_turno, correlativo, id_usuario } = req.body;
+
+  try {
+    let turnoId = id_turno ? Number(id_turno) : null;
+    if (!turnoId) {
+      const firstTurno = await queryOne('SELECT id_turno FROM TURNO ORDER BY id_turno ASC LIMIT 1;');
+      turnoId = firstTurno ? Number(firstTurno.id_turno) : null;
+    }
+
+    if (!turnoId) {
+      res.status(400).json({ error: 'Debe existir o especificarse un turno válido (id_turno)' });
+      return;
+    }
+
+    const turnoValid = await queryOne('SELECT id_turno FROM TURNO WHERE id_turno = ?;', [turnoId]);
+    if (!turnoValid) {
+      res.status(400).json({ error: `El turno con ID ${turnoId} no existe` });
+      return;
+    }
+
+    let operadorId = id_usuario ? Number(id_usuario) : (req.user?.id_usuario ? Number(req.user.id_usuario) : null);
+    if (!operadorId) {
+      const primerOperador = await queryOne(
+        'SELECT id_usuario FROM USUARIO WHERE id_rol = 3 AND habilitado = 1 ORDER BY id_usuario ASC LIMIT 1;'
+      );
+      const fallbackUsuario = primerOperador || await queryOne('SELECT id_usuario FROM USUARIO ORDER BY id_usuario ASC LIMIT 1;');
+      operadorId = fallbackUsuario ? Number(fallbackUsuario.id_usuario) : null;
+    } else {
+      const userExists = await queryOne('SELECT id_usuario FROM USUARIO WHERE id_usuario = ?;', [operadorId]);
+      if (!userExists) {
+        res.status(400).json({ error: `El usuario con ID ${operadorId} no existe` });
+        return;
+      }
+    }
+
+    const maxRes = await queryOne('SELECT COALESCE(MAX(id_lote), 0) AS max_id FROM LOTE;');
+    const nextNum = Number(maxRes?.max_id || 0) + 1;
+    const finalCorrelativo = (correlativo && String(correlativo).trim()) || `LOT-2026-${String(nextNum).padStart(3, '0')}`;
+    const fechaCreacion = new Date().toISOString();
+
+    const insertRes = await run(
+      'INSERT INTO LOTE (id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?);',
+      [turnoId, operadorId, finalCorrelativo, fechaCreacion]
+    );
+
+    res.status(201).json({
+      message: 'Lote creado exitosamente',
+      lote: {
+        id_lote: insertRes.lastInsertRowid,
+        id_turno: turnoId,
+        id_usuario: operadorId,
+        correlativo: finalCorrelativo,
+        fecha_creacion: fechaCreacion
+      }
+    });
+  } catch (err) {
+    console.error('[INSPECCIONES] Error al crear lote:', err);
+    res.status(500).json({ error: 'Error al registrar el lote en la base de datos' });
+  }
+});
+
+/**
  * POST /api/inspecciones
  * CU2 / RNF05: Registrar inspección vía API (Simulador o máquina con Service Token)
  */

@@ -25,7 +25,8 @@ import {
   Layers, 
   RefreshCw,
   Filter,
-  Maximize2
+  Maximize2,
+  Users
 } from 'lucide-react';
 
 export function SupervisorDashboardView() {
@@ -47,6 +48,8 @@ export function SupervisorDashboardView() {
   const [byRecipeData, setByRecipeData] = useState([]);
   const [byShiftData, setByShiftData] = useState([]);
   const [histogramData, setHistogramData] = useState([]);
+  const [operatorPerfData, setOperatorPerfData] = useState([]);
+  const [operatorViewMode, setOperatorViewMode] = useState('total');
   const [loading, setLoading] = useState(true);
 
   const [savedViews, setSavedViews] = useState([
@@ -95,12 +98,13 @@ export function SupervisorDashboardView() {
     };
 
     try {
-      const [sumRes, trRes, recRes, shRes, histRes] = await Promise.all([
+      const [sumRes, trRes, recRes, shRes, histRes, opRes] = await Promise.all([
         api.getDashboardSummary(params),
         api.getDashboardTrend(params),
         api.getDashboardByRecipe(params),
         api.getDashboardByShift(params),
-        api.getDashboardHistogram(params)
+        api.getDashboardHistogram(params),
+        api.getDashboardDesempenoOperadores(params)
       ]);
 
       setKpis(sumRes.kpis);
@@ -108,6 +112,7 @@ export function SupervisorDashboardView() {
       setByRecipeData(recRes.by_recipe || []);
       setByShiftData(shRes.by_shift || []);
       setHistogramData(histRes.histogram || []);
+      setOperatorPerfData(Array.isArray(opRes) ? opRes : []);
     } catch (err) {
       console.error('[DASHBOARD] Error al cargar métricas:', err);
     } finally {
@@ -670,6 +675,82 @@ export function SupervisorDashboardView() {
                 labelFormatter={(lbl) => `Rango centrado en: ${lbl}°`}
               />
               <Bar dataKey="cantidad" name="Muestras" fill="#ea580c" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Gráfico 5: Comparativa de Desempeño por Operador */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-md space-y-4 transition-colors">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users size={16} className="text-orange-500 dark:text-orange-400" />
+              <span>Comparativa de Desempeño por Operador</span>
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Evaluación de inspecciones aprobadas y rechazadas según el operador responsable del lote
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="operator-view-mode"
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
+            >
+              Vista:
+            </label>
+            <select
+              id="operator-view-mode"
+              value={operatorViewMode}
+              onChange={(e) => setOperatorViewMode(e.target.value)}
+              className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500 cursor-pointer"
+            >
+              <option value="total">Total Inspecciones</option>
+              <option value="porcentaje">Porcentaje de Aprobación</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={operatorPerfData}
+              margin={{ top: 10, right: 20, left: -10, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.6} />
+              <XAxis dataKey="nombre_operador" stroke="#64748b" fontSize={11} />
+              <YAxis
+                stroke="#64748b"
+                fontSize={11}
+                unit={operatorViewMode === 'porcentaje' ? '%' : ''}
+                domain={operatorViewMode === 'porcentaje' ? [0, 100] : ['auto', 'auto']}
+              />
+              <Tooltip
+                contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0', borderRadius: '0.75rem', fontSize: '12px', color: '#0f172a' }}
+                formatter={(value, name) => [
+                  operatorViewMode === 'porcentaje' ? `${value}%` : `${value} inspecciones`,
+                  name,
+                ]}
+                labelFormatter={(label, payload) => {
+                  const row = payload?.[0]?.payload;
+                  if (!row) return `Operador: ${label}`;
+                  return `Operador: ${label} (Total: ${row.total_inspecciones})`;
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+              <Bar
+                dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
+                name="Aprobadas"
+                fill="#10b981"
+                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
+                name="Rechazadas"
+                fill="#f43f5e"
+                radius={[4, 4, 0, 0]}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>

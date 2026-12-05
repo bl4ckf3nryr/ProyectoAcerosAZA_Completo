@@ -50,9 +50,11 @@ CREATE TABLE IF NOT EXISTS TURNO (
 CREATE TABLE IF NOT EXISTS LOTE (
     id_lote INTEGER PRIMARY KEY AUTOINCREMENT,
     id_turno INTEGER NOT NULL,
+    id_usuario INTEGER,
     correlativo TEXT NOT NULL UNIQUE,
     fecha_creacion TEXT NOT NULL,
-    FOREIGN KEY (id_turno) REFERENCES TURNO(id_turno) ON UPDATE CASCADE ON DELETE RESTRICT
+    FOREIGN KEY (id_turno) REFERENCES TURNO(id_turno) ON UPDATE CASCADE ON DELETE RESTRICT,
+    FOREIGN KEY (id_usuario) REFERENCES USUARIO(id_usuario) ON UPDATE CASCADE ON DELETE SET NULL
 );
 
 -- 6. TABLA BATCH
@@ -101,6 +103,9 @@ CREATE INDEX IF NOT EXISTS idx_inspeccion_receta ON INSPECCION (id_receta);
 
 -- Índice sobre id_turno en LOTE (optimización de trazabilidad por turno)
 CREATE INDEX IF NOT EXISTS idx_lote_turno ON LOTE (id_turno);
+
+-- Índice sobre id_usuario en LOTE (optimización de comparativa por operador)
+CREATE INDEX IF NOT EXISTS idx_lote_usuario ON LOTE (id_usuario);
 
 -- Índice adicional para optimizar búsqueda de último resultado
 CREATE INDEX IF NOT EXISTS idx_inspeccion_fecha_hora ON INSPECCION (fecha_hora DESC);
