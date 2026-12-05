@@ -13,6 +13,7 @@ import {
   LogOut,
   ShieldCheck
 } from 'lucide-react';
+import { AlertasBell } from '../common/AlertasBell.jsx';
 
 export function Navbar({ activeTab, setActiveTab, onOpenSimulador }) {
   const { user, logout } = useAuth();
@@ -132,6 +133,8 @@ export function Navbar({ activeTab, setActiveTab, onOpenSimulador }) {
             >
               {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
+
+            {(isSupervisor || isAdmin) && <AlertasBell />}
 
             <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
               <div className="text-right">

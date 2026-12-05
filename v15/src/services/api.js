@@ -249,6 +249,9 @@ export const api = {
     return request(`/dashboard/desempeno-operadores${qs ? `?${qs}` : ''}`);
   },
 
+  // Alertas
+  getAlertasRechazos: () => request('/alertas/rechazos'),
+
   // Base de Datos (Admin)
   getDbTables: () => request('/database/tables'),
 

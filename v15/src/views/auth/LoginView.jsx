@@ -138,7 +138,7 @@ export function LoginView({ onNavigateToReset }) {
             Desarrollado para <span className="font-semibold text-slate-800 dark:text-slate-200">Aceros AZA / INACAP</span>
           </p>
           <p className="text-[10px] text-slate-500 mt-0.5">
-            Equipo: Lancelot Castro & Rodrigo Mancilla
+            Equipo: Lancelot Castro
           </p>
         </div>
 
