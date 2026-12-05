@@ -11,7 +11,9 @@ import {
   Tooltip, 
   Legend, 
   CartesianGrid, 
-  Brush 
+  Brush,
+  LabelList,
+  ReferenceLine
 } from 'recharts';
 import { 
   BarChart3, 
@@ -205,6 +207,58 @@ export function SupervisorDashboardView() {
     link.href = encodeURI(csvContent);
     link.download = `dashboard_kpis_aza_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
+  };
+
+  const activeOperators = operatorPerfData.filter((op) => Number(op.total_inspecciones) > 0);
+  const operatorsForStats = activeOperators.length > 0 ? activeOperators : operatorPerfData;
+
+  const bestOperator = operatorsForStats.length > 0
+    ? [...operatorsForStats].sort((a, b) => (
+        b.porcentaje_aprobacion - a.porcentaje_aprobacion || b.aprobadas - a.aprobadas
+      ))[0]
+    : null;
+
+  const topVolumeOperator = operatorsForStats.length > 0
+    ? [...operatorsForStats].sort((a, b) => (
+        b.total_inspecciones - a.total_inspecciones || b.aprobadas - a.aprobadas
+      ))[0]
+    : null;
+
+  const highestRejectionOperator = operatorsForStats.length > 0
+    ? [...operatorsForStats].sort((a, b) => (
+        b.porcentaje_rechazo - a.porcentaje_rechazo || b.rechazadas - a.rechazadas
+      ))[0]
+    : null;
+
+  const avgApprovalPct = operatorsForStats.length > 0
+    ? Math.round(
+        operatorsForStats.reduce((sum, op) => sum + Number(op.porcentaje_aprobacion || 0), 0) /
+          operatorsForStats.length
+      )
+    : 0;
+
+  const avgApprovedCount = operatorsForStats.length > 0
+    ? Math.round(
+        operatorsForStats.reduce((sum, op) => sum + Number(op.aprobadas || 0), 0) /
+          operatorsForStats.length
+      )
+    : 0;
+
+  const renderOperatorTooltip = ({ active, payload }) => {
+    if (!active || !payload || payload.length === 0) return null;
+    const row = payload[0]?.payload;
+    if (!row) return null;
+
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 shadow-lg text-xs text-slate-900 dark:text-slate-100 space-y-1">
+        <p className="font-semibold text-slate-900 dark:text-white">
+          Operador: {row.nombre_operador} / Aprobadas: {row.aprobadas} ({row.porcentaje_aprobacion}%) / Rechazadas: {row.rechazadas} ({row.porcentaje_rechazo}%)
+        </p>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          Total inspecciones evaluadas: {row.total_inspecciones}
+        </p>
+      </div>
+    );
   };
 
   return (
@@ -682,18 +736,25 @@ export function SupervisorDashboardView() {
 
       {/* Gráfico 5: Comparativa de Desempeño por Operador */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-md space-y-4 transition-colors">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Users size={16} className="text-orange-500 dark:text-orange-400" />
-              <span>Comparativa de Desempeño por Operador</span>
-            </h3>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Users size={16} className="text-orange-500 dark:text-orange-400" />
+                <span>Comparativa de Desempeño por Operador</span>
+              </h3>
+              {bestOperator && bestOperator.total_inspecciones > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  🏆 Mejor Operador: {bestOperator.nombre_operador} ({bestOperator.porcentaje_aprobacion}% de aprobación)
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Evaluación de inspecciones aprobadas y rechazadas según el operador responsable del lote
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <label
               htmlFor="operator-view-mode"
               className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
@@ -712,47 +773,86 @@ export function SupervisorDashboardView() {
           </div>
         </div>
 
-        <div className="h-64 w-full">
+        <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={operatorPerfData}
-              margin={{ top: 10, right: 20, left: -10, bottom: 0 }}
+              margin={{ top: 26, right: 24, left: -10, bottom: 4 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.6} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#334155" strokeOpacity={0.28} />
               <XAxis dataKey="nombre_operador" stroke="#64748b" fontSize={11} />
               <YAxis
                 stroke="#64748b"
                 fontSize={11}
                 unit={operatorViewMode === 'porcentaje' ? '%' : ''}
-                domain={operatorViewMode === 'porcentaje' ? [0, 100] : ['auto', 'auto']}
+                domain={operatorViewMode === 'porcentaje' ? [0, 100] : [0, 'auto']}
               />
-              <Tooltip
-                contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0', borderRadius: '0.75rem', fontSize: '12px', color: '#0f172a' }}
-                formatter={(value, name) => [
-                  operatorViewMode === 'porcentaje' ? `${value}%` : `${value} inspecciones`,
-                  name,
-                ]}
-                labelFormatter={(label, payload) => {
-                  const row = payload?.[0]?.payload;
-                  if (!row) return `Operador: ${label}`;
-                  return `Operador: ${label} (Total: ${row.total_inspecciones})`;
-                }}
-              />
+              <Tooltip content={renderOperatorTooltip} />
               <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+              {operatorsForStats.length > 0 && (
+                <ReferenceLine
+                  y={operatorViewMode === 'porcentaje' ? avgApprovalPct : avgApprovedCount}
+                  stroke="#f59e0b"
+                  strokeDasharray="5 5"
+                  strokeWidth={2}
+                  ifOverflow="extendDomain"
+                  label={{
+                    value:
+                      operatorViewMode === 'porcentaje'
+                        ? `Promedio: ${avgApprovalPct}%`
+                        : `Promedio: ${avgApprovedCount} (${avgApprovalPct}%)`,
+                    position: 'insideTopRight',
+                    fill: '#d97706',
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                />
+              )}
               <Bar
                 dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
                 name="Aprobadas"
                 fill="#10b981"
                 radius={[4, 4, 0, 0]}
-              />
+              >
+                <LabelList
+                  dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
+                  position="top"
+                  formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
+                  className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
+                />
+              </Bar>
               <Bar
                 dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
                 name="Rechazadas"
-                fill="#f43f5e"
+                fill="#ef4444"
                 radius={[4, 4, 0, 0]}
-              />
+              >
+                <LabelList
+                  dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
+                  position="top"
+                  formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
+                  className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
+                />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
+        </div>
+
+        {/* Resumen Ejecutivo */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+          {activeOperators.length > 0 && topVolumeOperator && bestOperator && highestRejectionOperator ? (
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              <span className="font-semibold text-slate-900 dark:text-white">Resumen ejecutivo: </span>
+              {topVolumeOperator.nombre_operador === bestOperator.nombre_operador
+                ? `El ${topVolumeOperator.nombre_operador} lidera tanto en volumen con ${topVolumeOperator.total_inspecciones} inspecciones como en porcentaje de aprobación (${bestOperator.porcentaje_aprobacion}%).`
+                : `El ${topVolumeOperator.nombre_operador} tiene la mayor cantidad de inspecciones (${topVolumeOperator.total_inspecciones}), pero el ${bestOperator.nombre_operador} tiene el mejor porcentaje de aprobación (${bestOperator.porcentaje_aprobacion}%).`}{' '}
+              El <span className="font-semibold text-rose-600 dark:text-rose-400">{highestRejectionOperator.nombre_operador}</span> presenta la mayor tasa de rechazo ({highestRejectionOperator.porcentaje_rechazo}%).
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              No hay inspecciones registradas para los operadores bajo los filtros seleccionados.
+            </p>
+          )}
         </div>
       </div>
 
