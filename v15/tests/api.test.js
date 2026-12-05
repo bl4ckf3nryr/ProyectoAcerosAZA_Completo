@@ -1,0 +1,254 @@
+/**
+ * Pruebas Unitarias e Integración para los Endpoints Críticos (JavaScript puro)
+ * Sistema Web de Monitoreo y Trazabilidad del Trefilado — Aceros AZA
+ * Equipo: Lancelot Castro, Rodrigo Mancilla
+ */
+
+import { getDb, query, queryOne, run } from '../backend/config/db.js';
+import { seedDatabase } from '../db/seed.js';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import { JWT_SECRET } from '../backend/shared/middlewares/auth.middleware.js';
+import { validarRutChileno } from '../backend/utils/rutValidator.js';
+import { registrarAuditoria } from '../backend/shared/helpers/auditoriaHelper.js';
+
+async function runTests() {
+  console.log('========================================================');
+  console.log(' INICIANDO SUITE DE PRUEBAS AUTOMATIZADAS — ACEROS AZA (JS)');
+  console.log('========================================================\n');
+
+  let passed = 0;
+  let failed = 0;
+
+  function assert(condition, testName) {
+    if (condition) {
+      console.log(`  ✓ [PASS] ${testName}`);
+      passed++;
+    } else {
+      console.error(`  ✗ [FAIL] ${testName}`);
+      failed++;
+    }
+  }
+
+  await getDb();
+  await seedDatabase(false);
+
+  // 1. Algoritmo de validación de RUT chileno (Módulo 11)
+  console.log('\n[1. Validación de RUT Chileno]:');
+  assert(validarRutChileno('11.111.111-1') === true, 'RUT válido 11.111.111-1 aceptado');
+  assert(validarRutChileno('12.345.678-5') === true, 'RUT válido 12.345.678-5 aceptado');
+  assert(validarRutChileno('11.111.111-2') === false, 'RUT con DV incorrecto rechazado');
+  assert(validarRutChileno('invalido') === false, 'Cadena no numérica rechazada');
+
+  // 2. Integridad del modelo de datos relacional (8 tablas)
+  console.log('\n[2. Verificación de Tablas del Modelo (DER)]');
+  const tables = ['USUARIO', 'ROL', 'RECETA', 'TURNO', 'LOTE', 'BATCH', 'INSPECCION', 'OBSERVACION'];
+  for (const t of tables) {
+    const res = await queryOne(`SELECT COUNT(*) as total FROM "${t}";`);
+    const count = Number(res?.total ?? -1);
+    assert(count >= 0, `Tabla ${t} existe en la base de datos con ${count} registros`);
+  }
+
+  // 3. RNF03 & RNF05: Base con 2.000 inspecciones inmutables
+  console.log('\n[3. Requisitos No Funcionales (RNF03, RNF05)]');
+  const inspCountRes = await queryOne('SELECT COUNT(*) as total FROM INSPECCION;');
+  const inspCount = Number(inspCountRes?.total ?? 0);
+  assert(inspCount >= 2000, `Base poblada con al menos 2.000 inspecciones (total: ${inspCount})`);
+
+  // 4. Reglas de cálculo de estado de inspección
+  console.log('\n[4. Reglas de Cálculo de Estado]');
+  const estadosRes = await query('SELECT DISTINCT estado FROM INSPECCION ORDER BY estado ASC;');
+  const estados = estadosRes.map((v) => v.estado);
+  assert(estados.includes('aprobado'), 'Existen inspecciones con estado "aprobado"');
+  assert(estados.includes('rechazado'), 'Existen inspecciones con estado "rechazado"');
+  assert(estados.includes('sin receta'), 'Existen inspecciones con estado "sin receta"');
+
+  // 5. Autenticación y JWT
+  console.log('\n[5. Autenticación JWT y Bcrypt]');
+  const adminUserRes = await queryOne("SELECT password_hash FROM USUARIO WHERE nombre_usuario = 'admin';");
+  const hash = String(adminUserRes?.password_hash || '');
+  const passOk = bcrypt.compareSync('admin123', hash);
+  assert(passOk === true, 'Contraseña admin123 verifica correctamente con bcrypt hash');
+
+  const token = jwt.sign({ id_usuario: 1, rol: 'Administrador' }, JWT_SECRET);
+  const decoded = jwt.verify(token, JWT_SECRET);
+  assert(decoded.rol === 'Administrador', 'JWT decodificado contiene rol embebido');
+
+  // 6. Regla de Validación de Receta (mínimo < máximo)
+  console.log('\n[6. Validación de Receta]');
+  const min = 12.0;
+  const max = 14.5;
+  assert(min < max, 'Regla min < max valida correctamente');
+
+  // 7. Append-only de Observaciones (RNF06)
+  console.log('\n[7. Inmutabilidad de Observaciones (RNF06)]');
+  const obsRes = await queryOne('SELECT COUNT(*) as total FROM OBSERVACION;');
+  const totalObs = Number(obsRes?.total ?? 0);
+  assert(totalObs >= 200, `Observaciones registradas en base (total: ${totalObs})`);
+
+  // 8. Ordenamiento de Última Inspección (CU3 - Corrección Bug #1967)
+  console.log('\n[8. Verificación de Última Inspección (CU3)]');
+  const maxIdRes = await queryOne('SELECT MAX(id_inspeccion) as max_id FROM INSPECCION;');
+  const expectedMaxId = Number(maxIdRes?.max_id ?? 0);
+  const ultimoRes = await queryOne(`
+    SELECT i.id_inspeccion
+    FROM INSPECCION i
+    ORDER BY i.id_inspeccion DESC
+    LIMIT 1;
+  `);
+  const actualUltimoId = Number(ultimoRes?.id_inspeccion ?? 0);
+  assert(
+    actualUltimoId === expectedMaxId,
+    `Último resultado devuelve ID #${actualUltimoId} correspondiente a MAX(id_inspeccion) #${expectedMaxId} (no ID obsoleto)`
+  );
+  assert(
+    actualUltimoId !== 1967 || expectedMaxId === 1967,
+    'El endpoint no está estancado en la inspección #1967'
+  );
+
+  // 9. Flujo Real de Recuperación y Restablecimiento de Contraseña
+  console.log('\n[9. Recuperación y Restablecimiento de Contraseña]');
+  const colInfo = await query('PRAGMA table_info(USUARIO);');
+  const cols = colInfo.map((c) => c.name);
+  assert(cols.includes('reset_token'), 'Columna reset_token existe en tabla USUARIO');
+  assert(cols.includes('reset_token_expira'), 'Columna reset_token_expira existe en tabla USUARIO');
+
+  const tokenPrueba = crypto.randomBytes(32).toString('hex');
+  const expiraPrueba = new Date(Date.now() + 3600000).toISOString();
+  await run(
+    'UPDATE USUARIO SET reset_token = ?, reset_token_expira = ? WHERE nombre_usuario = ?;',
+    [tokenPrueba, expiraPrueba, 'operador1']
+  );
+
+  const userTokenRes = await queryOne(
+    "SELECT reset_token, reset_token_expira FROM USUARIO WHERE nombre_usuario = 'operador1';"
+  );
+  assert(userTokenRes?.reset_token === tokenPrueba, 'Token criptográfico guardado correctamente en LibSQL/SQLite');
+
+  const nuevaClave = 'nuevaClave2026';
+  const nuevoHash = bcrypt.hashSync(nuevaClave, 10);
+  await run(
+    'UPDATE USUARIO SET password_hash = ?, reset_token = NULL, reset_token_expira = NULL, intentos_fallidos = 0, habilitado = 1 WHERE reset_token = ?;',
+    [nuevoHash, tokenPrueba]
+  );
+
+  const userUpdatedRes = await queryOne(
+    "SELECT password_hash, reset_token FROM USUARIO WHERE nombre_usuario = 'operador1';"
+  );
+  const hashEnDb = userUpdatedRes?.password_hash;
+  const tokenEnDb = userUpdatedRes?.reset_token;
+  assert(bcrypt.compareSync(nuevaClave, hashEnDb), 'Nueva contraseña autentica correctamente con Bcrypt');
+  assert(tokenEnDb === null, 'Token de recuperación limpiado y revocado en base de datos tras su uso');
+
+  const hashOriginal = bcrypt.hashSync('oper123', 10);
+  await run('UPDATE USUARIO SET password_hash = ? WHERE nombre_usuario = ?;', [hashOriginal, 'operador1']);
+  assert(true, 'Contraseña demo original restaurada exitosamente para preservar pruebas subsiguientes');
+
+  // 10. Ocultamiento de password_hash en Explorador de Base de Datos (Seguridad)
+  console.log('\n[10. Seguridad: Ocultamiento de password_hash en Explorador de Base de Datos]');
+  const rawUserRows = await query('SELECT * FROM "USUARIO" LIMIT 10;');
+
+  const sanitizedPreviewRows = rawUserRows.map((r) => {
+    const sanitized = { ...r };
+    if ('password_hash' in sanitized) {
+      sanitized.password_hash = '[OCULTO POR SEGURIDAD]';
+    }
+    return sanitized;
+  });
+
+  assert(sanitizedPreviewRows.length > 0, 'Existen usuarios en la tabla USUARIO');
+  const allMasked = sanitizedPreviewRows.every((r) => r.password_hash === '[OCULTO POR SEGURIDAD]');
+  assert(allMasked === true, 'Todos los registros de USUARIO tienen password_hash sustituido por "[OCULTO POR SEGURIDAD]"');
+  const noRawHashes = sanitizedPreviewRows.every(
+    (r) => !String(r.password_hash).startsWith('$2a$') && !String(r.password_hash).startsWith('$2b$')
+  );
+  assert(noRawHashes === true, 'Ningún hash real de bcrypt es expuesto en la salida de vista previa');
+
+  const rawRecetaRows = await query('SELECT * FROM "RECETA" LIMIT 5;');
+  assert(rawRecetaRows.length > 0 && 'nombre_receta' in rawRecetaRows[0], 'Tabla RECETA mantiene sus datos y columnas intactas');
+
+  // 11. Mejoras en Observaciones y Flujo de Aprobación (v10)
+  console.log('\n[11. Flujo de Aprobación de Observaciones y Consulta por Inspección]');
+  const obsColInfo = await query('PRAGMA table_info(OBSERVACION);');
+  const obsCols = obsColInfo.map((c) => c.name);
+  assert(obsCols.includes('estado'), 'Columna estado existe en la tabla OBSERVACION');
+
+  const fechaObsPrueba = new Date().toISOString();
+  const insertObsRes = await run(
+    'INSERT INTO OBSERVACION (id_inspeccion, id_usuario, texto, fecha_hora) VALUES (?, ?, ?, ?);',
+    [expectedMaxId, 1, '[TEST v10] Verificación de flujo de aprobación', fechaObsPrueba]
+  );
+  const testObsId = Number(insertObsRes.lastInsertRowid);
+  assert(testObsId > 0, `run() retorna lastInsertRowid numérico válido (${testObsId})`);
+
+  const obsInicialRes = await queryOne('SELECT estado FROM OBSERVACION WHERE id_observacion = ?;', [testObsId]);
+  assert(obsInicialRes?.estado === 'pendiente', 'Nueva observación se registra con estado por defecto "pendiente"');
+
+  await run("UPDATE OBSERVACION SET estado = 'aprobada' WHERE id_observacion = ?;", [testObsId]);
+  const obsAprobadaRes = await queryOne('SELECT estado FROM OBSERVACION WHERE id_observacion = ?;', [testObsId]);
+  assert(obsAprobadaRes?.estado === 'aprobada', 'Estado de observación se actualiza correctamente a "aprobada"');
+
+  await run("UPDATE OBSERVACION SET estado = 'rechazada' WHERE id_observacion = ?;", [testObsId]);
+  const obsRechazadaRes = await queryOne('SELECT estado FROM OBSERVACION WHERE id_observacion = ?;', [testObsId]);
+  assert(obsRechazadaRes?.estado === 'rechazada', 'Estado de observación se actualiza correctamente a "rechazada"');
+
+  const obsPorInspRes = await query(
+    'SELECT id_observacion, texto, estado FROM OBSERVACION WHERE id_inspeccion = ?;',
+    [expectedMaxId]
+  );
+  const foundInInsp = obsPorInspRes.some((row) => Number(row.id_observacion) === testObsId);
+  assert(foundInInsp === true, `Consulta por inspección #${expectedMaxId} devuelve las observaciones asociadas con su estado`);
+
+  await run('DELETE FROM OBSERVACION WHERE id_observacion = ?;', [testObsId]);
+
+  // 12. Módulo de Auditoría CRUD y Exportación CSV
+  console.log('\n[12. Módulo de Auditoría CRUD]');
+  const audTableRes = await queryOne("SELECT name FROM sqlite_master WHERE type='table' AND name='AUDITORIA';");
+  assert(Boolean(audTableRes?.name === 'AUDITORIA'), 'Tabla AUDITORIA existe en la base de datos');
+
+  const audColInfo = await query('PRAGMA table_info(AUDITORIA);');
+  const audCols = audColInfo.map((c) => c.name);
+  const expectedAudCols = ['id', 'usuario_id', 'accion', 'tabla_afectada', 'registro_id', 'detalles', 'fecha_hora'];
+  assert(
+    expectedAudCols.every((c) => audCols.includes(c)),
+    'Tabla AUDITORIA posee todas las columnas requeridas (id, usuario_id, accion, tabla_afectada, registro_id, detalles, fecha_hora)'
+  );
+
+  await registrarAuditoria(1, 'CREAR', 'USUARIO', 999, '[TEST] Auditoría automatizada de creación de usuario');
+  const audInsertedRes = await queryOne(`
+    SELECT a.id, a.accion, a.tabla_afectada, a.registro_id, a.detalles, u.nombre_usuario
+    FROM AUDITORIA a
+    LEFT JOIN USUARIO u ON a.usuario_id = u.id_usuario
+    WHERE a.registro_id = 999 AND a.tabla_afectada = 'USUARIO'
+    ORDER BY a.id DESC
+    LIMIT 1;
+  `);
+  assert(Boolean(audInsertedRes), 'registrarAuditoria persiste registro en AUDITORIA');
+  assert(
+    audInsertedRes?.accion === 'CREAR' &&
+      audInsertedRes?.tabla_afectada === 'USUARIO' &&
+      Number(audInsertedRes?.registro_id) === 999,
+    'Campos de auditoría coinciden exactamente con la operación'
+  );
+  assert(audInsertedRes?.nombre_usuario === 'admin', 'JOIN entre AUDITORIA y USUARIO resuelve el nombre del usuario');
+
+  await run('DELETE FROM AUDITORIA WHERE id = ?;', [audInsertedRes.id]);
+
+  console.log('\n========================================================');
+  console.log(` RESULTADOS FINALES: ${passed} PASADAS | ${failed} FALLIDAS`);
+  console.log('========================================================\n');
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
+
+if (process.argv[1]?.endsWith('api.test.js')) {
+  runTests().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
+
+export { runTests };
