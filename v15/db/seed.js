@@ -1,16 +1,22 @@
 import bcrypt from 'bcryptjs';
 import { queryOne, exec, batch } from '../backend/config/db.js';
 
+const TOTAL_LOTES = 125;
+const BATCHES_POR_LOTE = 4;
+const TOTAL_INSPECCIONES = 5000;
+const TOTAL_OBSERVACIONES = 500;
+
 export async function seedDatabase(force = false) {
   const countRes = await queryOne('SELECT COUNT(*) as count FROM INSPECCION;');
   const existingCount = countRes ? Number(countRes.count) : 0;
 
-  if (existingCount >= 2000 && !force) {
+  if (existingCount >= TOTAL_INSPECCIONES && !force) {
     console.log(`[SEED] La base de datos ya contiene ${existingCount} inspecciones. Omitiendo seed.`);
     return;
   }
 
-  console.log('[SEED] Iniciando población de datos para Aceros AZA...');
+  console.log(`[SEED] Iniciando población de datos para Aceros AZA (${TOTAL_INSPECCIONES.toLocaleString('es-CL')} inspecciones)...`);
+  console.time('[SEED] Tiempo total de inserción');
 
   await exec(`
     PRAGMA foreign_keys = OFF;
@@ -114,17 +120,17 @@ export async function seedDatabase(force = false) {
     { sql: 'INSERT INTO TURNO (id_turno, nombre, hora_inicio, hora_fin) VALUES (?, ?, ?, ?);', args: [3, 'Noche', '00:00', '08:00'] }
   ]);
 
-  // 5. LOTES (50 lotes con operador responsable asignado)
+  // 5. LOTES (125 lotes con operador responsable asignado)
   const now = new Date('2026-10-12T10:00:00Z');
   const lotesFechas = [];
   const loteStmts = [];
   const operadoresIds = [3, 4, 5];
   const insertLoteSql = 'INSERT INTO LOTE (id_lote, id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?, ?);';
 
-  for (let l = 1; l <= 50; l++) {
+  for (let l = 1; l <= TOTAL_LOTES; l++) {
     const turnoId = ((l - 1) % 3) + 1;
     const idUsuario = operadoresIds[Math.floor(Math.random() * operadoresIds.length)];
-    const daysAgo = Math.floor(((50 - l) / 50) * 60);
+    const daysAgo = Math.floor(((TOTAL_LOTES - l) / TOTAL_LOTES) * 60);
     const date = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000);
     const correlativo = `LOT-2026-${String(l).padStart(3, '0')}`;
     const isoDate = date.toISOString();
@@ -133,14 +139,14 @@ export async function seedDatabase(force = false) {
   }
   await batch(loteStmts);
 
-  // 6. BATCHES (200 batches: 4 por lote)
+  // 6. BATCHES (500 batches: 4 por lote)
   const letras = ['A', 'B', 'C', 'D'];
   let batchIdCounter = 1;
   const batchStmts = [];
   const insertBatchSql = 'INSERT INTO BATCH (id_batch, id_lote, correlativo) VALUES (?, ?, ?);';
 
-  for (let l = 1; l <= 50; l++) {
-    for (let b = 0; b < 4; b++) {
+  for (let l = 1; l <= TOTAL_LOTES; l++) {
+    for (let b = 0; b < BATCHES_POR_LOTE; b++) {
       const correlativo = `BAT-${String(l).padStart(3, '0')}-${letras[b]}`;
       batchStmts.push({ sql: insertBatchSql, args: [batchIdCounter, l, correlativo] });
       batchIdCounter++;
@@ -148,8 +154,8 @@ export async function seedDatabase(force = false) {
   }
   await batch(batchStmts);
 
-  // 7. INSPECCIONES (Exactamente 2.000 inspecciones)
-  console.log('[SEED] Generando 2.000 inspecciones simuladas...');
+  // 7. INSPECCIONES (5.000 inspecciones simuladas para pruebas de rendimiento)
+  console.log(`[SEED] Generando ${TOTAL_INSPECCIONES.toLocaleString('es-CL')} inspecciones simuladas...`);
   const insertInspSql = `
     INSERT INTO INSPECCION (id_inspeccion, angulo, estado, id_lote, id_batch, id_receta, fecha_hora)
     VALUES (?, ?, ?, ?, ?, ?, ?);
@@ -163,15 +169,14 @@ export async function seedDatabase(force = false) {
     return x - Math.floor(x);
   }
 
-  const TOTAL_INSPECCIONES = 2000;
   const inspeccionesCreadas = [];
   const inspStmts = [];
 
   for (let i = 1; i <= TOTAL_INSPECCIONES; i++) {
-    const loteIndex = Math.min(49, Math.floor(((i - 1) / TOTAL_INSPECCIONES) * 50));
+    const loteIndex = Math.min(TOTAL_LOTES - 1, Math.floor(((i - 1) / TOTAL_INSPECCIONES) * TOTAL_LOTES));
     const loteId = loteIndex + 1;
-    const batchOffset = Math.floor(random() * 4);
-    const batchId = (loteId - 1) * 4 + batchOffset + 1;
+    const batchOffset = Math.floor(random() * BATCHES_POR_LOTE);
+    const batchId = (loteId - 1) * BATCHES_POR_LOTE + batchOffset + 1;
 
     const loteDate = new Date(lotesFechas[loteIndex]);
     const hoursOffset = (i % 24) + random() * 4;
@@ -223,8 +228,8 @@ export async function seedDatabase(force = false) {
     await batch(inspStmts.slice(idx, idx + 500));
   }
 
-  // 8. OBSERVACIONES (200 observaciones asociadas)
-  console.log('[SEED] Generando 200 observaciones asociadas...');
+  // 8. OBSERVACIONES (500 observaciones asociadas)
+  console.log(`[SEED] Generando ${TOTAL_OBSERVACIONES} observaciones asociadas...`);
   const textosObservacion = [
     'Ángulo fuera de tolerancia por desgaste prematuro en hilera de diamante policristalino.',
     'Verificado con calibre óptico. Se autoriza reproceso para este batch del lote.',
@@ -249,7 +254,7 @@ export async function seedDatabase(force = false) {
   const inspeccionesNormales = inspeccionesCreadas.filter((insp) => insp.estado === 'aprobado');
   const obsStmts = [];
 
-  for (let o = 1; o <= 200; o++) {
+  for (let o = 1; o <= TOTAL_OBSERVACIONES; o++) {
     let inspSelected;
     if (random() < 0.7 && inspeccionesElegibles.length > 0) {
       inspSelected = inspeccionesElegibles[Math.floor(random() * inspeccionesElegibles.length)];
@@ -266,15 +271,16 @@ export async function seedDatabase(force = false) {
   }
   await batch(obsStmts);
 
+  console.timeEnd('[SEED] Tiempo total de inserción');
   console.log(`[SEED] Población completada con éxito:
   - 3 Roles
   - 5 Usuarios de prueba
   - 5 Recetas de trefilado
   - 3 Turnos
-  - 50 Lotes
-  - 200 Batches (4 por lote)
-  - 2.000 Inspecciones (con estados calculados e inmutables)
-  - 200 Observaciones`);
+  - ${TOTAL_LOTES} Lotes
+  - ${TOTAL_LOTES * BATCHES_POR_LOTE} Batches (${BATCHES_POR_LOTE} por lote)
+  - ${TOTAL_INSPECCIONES.toLocaleString('es-CL')} Inspecciones (con estados calculados e inmutables)
+  - ${TOTAL_OBSERVACIONES} Observaciones`);
 }
 
 if (process.argv[1]?.endsWith('seed.js')) {
