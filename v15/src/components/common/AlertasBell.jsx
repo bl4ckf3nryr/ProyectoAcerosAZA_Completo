@@ -51,9 +51,8 @@ export function AlertasBell() {
   const [leida, setLeida] = useState(false);
 
   const containerRef = useRef(null);
-  const prevCountRef = useRef(0);
+  const prevCountRef = useRef(null);
   const prevLoteRef = useRef(null);
-  const hasPlayedSoundRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -67,20 +66,21 @@ export function AlertasBell() {
         const nuevoLote = data.ultimo_lote || null;
         const nuevoMensaje = data.mensaje || 'Sin rechazos recientes';
 
-        // Si cambió el lote o aumentaron los rechazos en el lote actual, reactivar visibilidad de la alerta
-        if (
-          nuevoTotal > 0 &&
-          (nuevoLote !== prevLoteRef.current || nuevoTotal > prevCountRef.current)
-        ) {
-          setLeida(false);
-        } else if (nuevoTotal === 0) {
-          setLeida(false);
-        }
+        if (prevCountRef.current !== null) {
+          // Si cambió el lote o aumentaron los rechazos, reactivar visibilidad del contador
+          if (
+            nuevoTotal > 0 &&
+            (nuevoLote !== prevLoteRef.current || nuevoTotal > prevCountRef.current)
+          ) {
+            setLeida(false);
+          } else if (nuevoTotal === 0) {
+            setLeida(false);
+          }
 
-        // Reproducir sonido solo cuando el contador pasa de 0 a > 0 y una sola vez por sesión
-        if (prevCountRef.current === 0 && nuevoTotal > 0 && !hasPlayedSoundRef.current) {
-          reproducirSonidoAlerta();
-          hasPlayedSoundRef.current = true;
+          // Reproducir sonido y actualizar estado visual en el mismo ciclo
+          if (nuevoTotal > prevCountRef.current) {
+            reproducirSonidoAlerta();
+          }
         }
 
         prevCountRef.current = nuevoTotal;
@@ -97,7 +97,7 @@ export function AlertasBell() {
     };
 
     consultarAlertas();
-    const intervalId = setInterval(consultarAlertas, 30000);
+    const intervalId = setInterval(consultarAlertas, 10000);
 
     return () => {
       active = false;
