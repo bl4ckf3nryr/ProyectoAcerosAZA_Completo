@@ -5,11 +5,13 @@ import {
   Users, 
   Database,
   Download,
-  AlertCircle
+  AlertCircle,
+  Upload
 } from 'lucide-react';
 import { AdminRecetasView } from './AdminRecetasView.jsx';
 import { AdminUsuariosView } from './AdminUsuariosView.jsx';
 import { AdminExploradorBDView } from './AdminExploradorBDView.jsx';
+import { AdminImportarView } from './AdminImportarView.jsx';
 import { api } from '../../services/api.js';
 
 export function AdminPanelView({ initialTab = 'recetas' }) {
@@ -17,7 +19,7 @@ export function AdminPanelView({ initialTab = 'recetas' }) {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
-      if (tabParam && ['recetas', 'usuarios', 'database'].includes(tabParam)) {
+      if (tabParam && ['recetas', 'usuarios', 'database', 'importar'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -81,6 +83,13 @@ export function AdminPanelView({ initialTab = 'recetas' }) {
       description: 'Tablas, esquema y consola SQL segura',
       icon: Database,
       component: AdminExploradorBDView,
+    },
+    {
+      id: 'importar',
+      label: 'Importar Inspecciones',
+      description: 'Carga masiva desde plantilla CSV validada',
+      icon: Upload,
+      component: AdminImportarView,
     },
   ];
 

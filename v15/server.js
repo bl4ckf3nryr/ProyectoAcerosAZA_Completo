@@ -15,6 +15,7 @@ import { databaseRouter } from './backend/modules/database/database.controller.j
 import { simuladorRouter } from './backend/modules/simulador/simulador.controller.js';
 import { auditoriaRouter } from './backend/modules/auditoria/auditoria.controller.js';
 import { alertasRouter } from './backend/modules/alertas/alertas.controller.js';
+import { importarRouter } from './backend/modules/importar/importar.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -105,6 +106,7 @@ async function startServer() {
   app.use('/api/simulador', simuladorRouter);
   app.use('/api/admin/auditoria', auditoriaRouter);
   app.use('/api/alertas', alertasRouter);
+  app.use('/api/importar', importarRouter);
 
   // Endpoint de verificación de salud
   app.get('/api/health', (_req, res) => {

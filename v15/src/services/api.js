@@ -281,6 +281,39 @@ export const api = {
     return response.blob();
   },
 
+  // Importación Masiva CSV (Admin)
+  descargarPlantillaCsv: async () => {
+    const response = await apiFetch('/importar/plantilla', {
+      method: 'GET',
+      skipJsonContentType: true,
+    });
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Error ${response.status} al descargar plantilla CSV`);
+    }
+
+    return response.blob();
+  },
+
+  importarInspeccionesCsv: async (archivo) => {
+    const formData = new FormData();
+    formData.append('archivo', archivo);
+
+    const response = await apiFetch('/importar/inspecciones', {
+      method: 'POST',
+      body: formData,
+      skipJsonContentType: true,
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Error ${response.status} al importar archivo CSV`);
+    }
+
+    return data;
+  },
+
   // Simulador
   dispararSimulador: () => request('/simulador/disparar', { method: 'POST' }),
 };
