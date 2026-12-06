@@ -8,6 +8,31 @@ import { JWT_SECRET, authenticateJWT } from '../../shared/middlewares/auth.middl
 export const authRouter = Router();
 
 /**
+ * Valida la política corporativa de contraseñas:
+ * mínimo 8 caracteres, al menos una letra mayúscula y al menos un número.
+ */
+function validarPoliticaPassword(password) {
+  if (!password || typeof password !== 'string') {
+    return 'La nueva contraseña debe tener al menos 8 caracteres, una letra mayúscula y un número.';
+  }
+  const pwd = password.trim();
+  const faltantes = [];
+  if (pwd.length < 8) {
+    faltantes.push('mínimo 8 caracteres');
+  }
+  if (!/[A-Z]/.test(pwd)) {
+    faltantes.push('al menos una letra mayúscula');
+  }
+  if (!/[0-9]/.test(pwd)) {
+    faltantes.push('al menos un número');
+  }
+  if (faltantes.length > 0) {
+    return `La contraseña no cumple con la política de seguridad: debe incluir ${faltantes.join(', ')}.`;
+  }
+  return null;
+}
+
+/**
  * POST /api/auth/login
  * Autenticación mediante credenciales con bloqueo tras 3 intentos fallidos (CU1)
  */
@@ -256,8 +281,9 @@ authRouter.post('/reset-password', async (req, res) => {
     return;
   }
 
-  if (!nuevaPassword || typeof nuevaPassword !== 'string' || nuevaPassword.trim().length < 6) {
-    res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+  const passwordError = validarPoliticaPassword(nuevaPassword);
+  if (passwordError) {
+    res.status(400).json({ error: passwordError });
     return;
   }
 

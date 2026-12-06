@@ -77,8 +77,9 @@ export function ResetPasswordView({ token: propToken, onReturnToLogin }) {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (password.length < 6) {
-      setErrorMsg('La contraseña debe contener al menos 6 caracteres.');
+    const trimmedPwd = password.trim();
+    if (trimmedPwd.length < 8 || !/[A-Z]/.test(trimmedPwd) || !/[0-9]/.test(trimmedPwd)) {
+      setErrorMsg('La contraseña debe tener al menos 8 caracteres, incluir una letra mayúscula y un número.');
       return;
     }
 
@@ -259,7 +260,7 @@ export function ResetPasswordView({ token: propToken, onReturnToLogin }) {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mín. 8 caracteres, 1 mayúscula y 1 número"
                     className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-sm placeholder-slate-400 dark:placeholder-slate-600 focus:outline-hidden focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition"
                   />
                   <button
@@ -336,7 +337,7 @@ export function ResetPasswordView({ token: propToken, onReturnToLogin }) {
             Desarrollado para <span className="font-semibold text-slate-800 dark:text-slate-200">Aceros AZA / INACAP</span>
           </p>
           <p className="text-[10px] text-slate-500 mt-0.5">
-            Equipo: Lancelot Castro
+            Equipo: Lancelot Castro & Rodrigo Mancilla
           </p>
         </div>
 

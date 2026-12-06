@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getDb } from './backend/config/db.js';
@@ -22,6 +23,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = process.env.PORT || 3000;
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -95,7 +97,18 @@ async function startServer() {
     await seedDatabase(false);
   }
 
+  // Limitador de tasa para endpoints críticos de autenticación (5 intentos por IP cada 15 min)
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Demasiados intentos. Intente de nuevo en 15 minutos.' },
+  });
+
   // Registro de rutas API REST
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/recuperar-password', authLimiter);
   app.use('/api/auth', authRouter);
   app.use('/api/inspecciones', inspeccionesRouter);
   app.use('/api/observaciones', observacionesRouter);
@@ -114,7 +127,7 @@ async function startServer() {
       status: 'OK',
       sistema: 'Sistema Web de Monitoreo y Trazabilidad del Trefilado',
       empresa: 'Aceros AZA',
-      desarrollador: ['Lancelot Castro'],
+      desarrolladores: ['Lancelot Castro'],
       timestamp: new Date().toISOString()
     });
   });
