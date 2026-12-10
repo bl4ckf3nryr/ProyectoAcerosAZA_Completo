@@ -14,7 +14,8 @@ import {
   User,
   CheckCircle2,
   XCircle,
-  Send
+  Send,
+  Camera
 } from 'lucide-react';
 
 export function OperadorView({ onOpenSimulador }) {
@@ -309,70 +310,229 @@ export function OperadorView({ onOpenSimulador }) {
                 <BadgeEstado estado={inspeccion.estado} size="lg" />
               </div>
 
-              <div className="my-6">
-                <span className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block mb-1">
-                  Ángulo de Trefilado Medido
-                </span>
-                <div className="flex items-baseline gap-3">
-                  <span className="text-6xl sm:text-7xl font-black font-mono tracking-tight text-slate-900 dark:text-white drop-shadow-xs">
-                    {inspeccion.angulo.toFixed(2)}
+              {/* Panel de Visualización Dual: Cámara Simulada + Gráfico de Ángulo y Datos */}
+              <div className="my-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                    <Camera size={15} className="text-orange-500 dark:text-orange-400" />
+                    <span>Visualización Dual de Línea de Trefilado</span>
                   </span>
-                  <span className="text-3xl font-bold text-orange-600 dark:text-orange-400">grados (°)</span>
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    Captura Óptica + Telemetría Angular
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+                  {/* Columna izquierda: Imagen simulada del alambrón (Cámara de Alta Velocidad) */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                        <span>Cámara de Alta Velocidad (1.660 fps) — Imagen Simulada</span>
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const angVal = Number(inspeccion.angulo) || 0;
+                      const visualDeg = Math.min(26, Math.max(5, angVal));
+                      const rad = (visualDeg * Math.PI) / 180;
+                      const startX = 76;
+                      const startY = 128;
+                      const wireLen = 235;
+                      const endX = startX + wireLen * Math.cos(rad);
+                      const endY = startY - wireLen * Math.sin(rad);
+                      const arcRadius = 72;
+                      const arcEndX = startX + arcRadius * Math.cos(rad);
+                      const arcEndY = startY - arcRadius * Math.sin(rad);
+                      const accentColor =
+                        inspeccion.estado === 'aprobado'
+                          ? '#10b981'
+                          : inspeccion.estado === 'rechazado'
+                            ? '#f43f5e'
+                            : '#f59e0b';
+
+                      return (
+                        <div className="relative rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-950 shadow-inner">
+                          <svg
+                            viewBox="0 0 360 210"
+                            className="w-full h-auto block"
+                            role="img"
+                            aria-label={`Captura simulada de alambrón saliendo de hilera a ${angVal.toFixed(2)} grados`}
+                          >
+                            <defs>
+                              <pattern id="cam-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                                <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" strokeWidth="0.8" />
+                              </pattern>
+                              <linearGradient id="wire-metal" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#94a3b8" />
+                                <stop offset="45%" stopColor="#f8fafc" />
+                                <stop offset="100%" stopColor="#475569" />
+                              </linearGradient>
+                              <linearGradient id="die-steel" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0%" stopColor="#334155" />
+                                <stop offset="100%" stopColor="#1e293b" />
+                              </linearGradient>
+                            </defs>
+
+                            <rect width="360" height="210" fill="#090f1d" />
+                            <rect width="360" height="210" fill="url(#cam-grid)" />
+
+                            {/* Retícula de cámara industrial en esquinas */}
+                            <path d="M 14 28 L 14 14 L 28 14" fill="none" stroke="#475569" strokeWidth="1.5" />
+                            <path d="M 332 14 L 346 14 L 346 28" fill="none" stroke="#475569" strokeWidth="1.5" />
+                            <path d="M 14 182 L 14 196 L 28 196" fill="none" stroke="#475569" strokeWidth="1.5" />
+                            <path d="M 332 196 L 346 196 L 346 182" fill="none" stroke="#475569" strokeWidth="1.5" />
+
+                            {/* Bloque de hilera / troquel */}
+                            <rect x="20" y="74" width="56" height="108" rx="4" fill="url(#die-steel)" stroke="#64748b" strokeWidth="1.5" />
+                            <polygon points="48,116 76,122 76,134 48,140" fill="#0f172a" stroke="#475569" strokeWidth="1" />
+                            <text x="48" y="96" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace" fontWeight="bold">
+                              HILERA
+                            </text>
+
+                            {/* Alambrón entrando por la izquierda */}
+                            <line x1="0" y1="128" x2="48" y2="128" stroke="#64748b" strokeWidth="9" />
+
+                            {/* Eje de referencia horizontal */}
+                            <line
+                              x1={startX}
+                              y1={startY}
+                              x2="338"
+                              y2={startY}
+                              stroke="#38bdf8"
+                              strokeWidth="1.2"
+                              strokeDasharray="5 4"
+                              opacity="0.7"
+                            />
+
+                            {/* Alambrón saliendo al ángulo medido */}
+                            <line
+                              x1={startX}
+                              y1={startY}
+                              x2={endX}
+                              y2={endY}
+                              stroke="url(#wire-metal)"
+                              strokeWidth="8"
+                              strokeLinecap="round"
+                            />
+                            <line
+                              x1={startX}
+                              y1={startY}
+                              x2={endX}
+                              y2={endY}
+                              stroke={accentColor}
+                              strokeWidth="1.5"
+                              strokeDasharray="3 3"
+                              opacity="0.9"
+                            />
+
+                            {/* Arco de medición angular */}
+                            <path
+                              d={`M ${startX + arcRadius} ${startY} A ${arcRadius} ${arcRadius} 0 0 0 ${arcEndX.toFixed(1)} ${arcEndY.toFixed(1)}`}
+                              fill="none"
+                              stroke={accentColor}
+                              strokeWidth="2"
+                            />
+                            <circle cx={startX} cy={startY} r="3.5" fill={accentColor} />
+
+                            {/* Etiqueta de medición dentro del encuadre */}
+                            <rect x="162" y="88" width="76" height="22" rx="5" fill="#0f172a" fillOpacity="0.88" stroke={accentColor} strokeWidth="1" />
+                            <text x="200" y="103" textAnchor="middle" fill="#f8fafc" fontSize="11" fontFamily="monospace" fontWeight="bold">
+                              {angVal.toFixed(2)}°
+                            </text>
+
+                            {/* Telemetría superpuesta de cámara */}
+                            <text x="22" y="30" fill="#cbd5e1" fontSize="9" fontFamily="monospace">
+                              CAM-AZA-01 | 1.660 FPS
+                            </text>
+                            <text x="338" y="30" textAnchor="end" fill={accentColor} fontSize="9" fontFamily="monospace" fontWeight="bold">
+                              {inspeccion.estado.toUpperCase()}
+                            </text>
+                            <text x="22" y="190" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
+                              {inspeccion.lote_correlativo} · {inspeccion.batch_correlativo}
+                            </text>
+                          </svg>
+                        </div>
+                      );
+                    })()}
+
+                    <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2">
+                      La imagen del alambrón es simulada para fines de demostración. En producción, se conecta a la cámara de alta velocidad de Aceros AZA.
+                    </p>
+                  </div>
+
+                  {/* Columna derecha: Datos de producción y gráfico del ángulo de salida */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                          Ángulo de Salida Medido
+                        </span>
+                        <BadgeEstado estado={inspeccion.estado} size="sm" />
+                      </div>
+                      <div className="flex items-baseline gap-2.5 my-2">
+                        <span className="text-5xl sm:text-6xl font-black font-mono tracking-tight text-slate-900 dark:text-white drop-shadow-xs">
+                          {inspeccion.angulo.toFixed(2)}
+                        </span>
+                        <span className="text-xl sm:text-2xl font-bold text-orange-600 dark:text-orange-400">grados (°)</span>
+                      </div>
+                    </div>
+
+                    {inspeccion.id_receta ? (
+                      <div className="bg-slate-50 dark:bg-slate-950/70 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            Tolerancia: <span className="text-slate-900 dark:text-white font-bold">{inspeccion.nombre_receta}</span>
+                          </span>
+                          <span className="font-mono text-slate-500 dark:text-slate-400 font-medium shrink-0">
+                            [{inspeccion.limite_minimo}° — {inspeccion.limite_maximo}°]
+                          </span>
+                        </div>
+
+                        <div className="relative pt-2 pb-1">
+                          <div className="h-4 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden relative border border-slate-300 dark:border-slate-700">
+                            <div
+                              className="absolute top-0 bottom-0 bg-emerald-500/25 border-x border-emerald-500/50"
+                              style={{ left: '25%', right: '25%' }}
+                            />
+                            <div
+                              className="absolute top-0 bottom-0 w-2 bg-orange-500 rounded-full shadow-lg shadow-orange-500/50 -translate-x-1"
+                              style={{ left: `${gaugePercent}%` }}
+                            />
+                          </div>
+
+                          <div className="flex justify-between items-center text-[11px] font-mono mt-2 text-slate-500 dark:text-slate-400">
+                            <span>Mín: <strong className="text-slate-800 dark:text-slate-200">{inspeccion.limite_minimo}°</strong></span>
+                            <span className="text-orange-600 dark:text-orange-400 font-bold">Actual: {inspeccion.angulo}°</span>
+                            <span>Máx: <strong className="text-slate-800 dark:text-slate-200">{inspeccion.limite_maximo}°</strong></span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border-2 border-amber-400 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-3 relative overflow-hidden">
+                        <div 
+                          className="absolute left-0 top-0 bottom-0 w-3"
+                          style={{
+                            backgroundImage: 'repeating-linear-gradient(45deg, #f59e0b, #f59e0b 8px, #d97706 8px, #d97706 16px)'
+                          }}
+                        />
+                        <AlertCircle size={20} className="shrink-0 text-amber-600 dark:text-amber-400 ml-1.5" />
+                        <div>
+                          <p className="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wide flex flex-wrap items-center gap-2">
+                            <span>Sin Receta Asociada</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 font-mono">
+                              FRANJA ACTIVA
+                            </span>
+                          </p>
+                          <p className="text-amber-700 dark:text-amber-200/90 mt-0.5 leading-relaxed">
+                            Sin límites de tolerancia asignados en la hilera de trefilado. Notificar al Supervisor de Planta.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-
-              {inspeccion.id_receta ? (
-                <div className="bg-slate-50 dark:bg-slate-950/70 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3 mt-6">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      Tolerancia de Calibración: <span className="text-slate-900 dark:text-white font-bold">{inspeccion.nombre_receta}</span>
-                    </span>
-                    <span className="font-mono text-slate-500 dark:text-slate-400 font-medium">
-                      Rango: [{inspeccion.limite_minimo}° — {inspeccion.limite_maximo}°]
-                    </span>
-                  </div>
-
-                  <div className="relative pt-2 pb-1">
-                    <div className="h-4 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden relative border border-slate-300 dark:border-slate-700">
-                      <div
-                        className="absolute top-0 bottom-0 bg-emerald-500/25 border-x border-emerald-500/50"
-                        style={{ left: '25%', right: '25%' }}
-                      />
-                      <div
-                        className="absolute top-0 bottom-0 w-2 bg-orange-500 rounded-full shadow-lg shadow-orange-500/50 -translate-x-1"
-                        style={{ left: `${gaugePercent}%` }}
-                      />
-                    </div>
-
-                    <div className="flex justify-between items-center text-[11px] font-mono mt-2 text-slate-500 dark:text-slate-400">
-                      <span>Mínimo: <strong className="text-slate-800 dark:text-slate-200">{inspeccion.limite_minimo}°</strong></span>
-                      <span className="text-orange-600 dark:text-orange-400 font-bold">Actual: {inspeccion.angulo}°</span>
-                      <span>Máximo: <strong className="text-slate-800 dark:text-slate-200">{inspeccion.limite_maximo}°</strong></span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-2xl border-2 border-amber-400 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-3 relative overflow-hidden">
-                  <div 
-                    className="absolute left-0 top-0 bottom-0 w-3"
-                    style={{
-                      backgroundImage: 'repeating-linear-gradient(45deg, #f59e0b, #f59e0b 8px, #d97706 8px, #d97706 16px)'
-                    }}
-                  />
-                  <AlertCircle size={22} className="shrink-0 text-amber-600 dark:text-amber-400 ml-1.5" />
-                  <div>
-                    <p className="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wide flex items-center gap-2">
-                      <span>Inspección sin Receta Asociada</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-amber-200 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 font-mono">
-                        FRANJA DIAGONAL ACTIVA
-                      </span>
-                    </p>
-                    <p className="text-amber-700 dark:text-amber-200/90 mt-0.5">
-                      Esta muestra no posee límites de tolerancia asignados en la hilera de trefilado. Se recomienda notificar de inmediato al Supervisor de Planta.
-                    </p>
-                  </div>
-                </div>
-              )}
 
               {/* Panel: Observaciones de la Inspección */}
               <div className="mt-6 bg-slate-50 dark:bg-slate-950/70 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3 transition-colors">
