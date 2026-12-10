@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query, queryOne, run } from '../../config/db.js';
 import { SERVICE_TOKEN } from '../../shared/middlewares/auth.middleware.js';
+import { generarCorrelativoLote, generarCorrelativoBatch } from '../../shared/helpers/correlativoHelper.js';
 
 export const simuladorRouter = Router();
 
@@ -29,11 +30,11 @@ async function resolveOperadorId(preferredUserId) {
  */
 simuladorRouter.post('/disparar', async (req, res) => {
   try {
-    let lote = await queryOne('SELECT id_lote, id_usuario, correlativo FROM LOTE ORDER BY id_lote DESC LIMIT 1;');
+    let lote = await queryOne('SELECT id_lote, id_usuario, id_turno, correlativo, fecha_creacion FROM LOTE ORDER BY id_lote DESC LIMIT 1;');
 
     // Si no existen lotes o se solicita explícitamente un lote nuevo, crear uno con operador asignado
     if (!lote || req.body?.crear_lote === true) {
-      const turno = await queryOne('SELECT id_turno FROM TURNO ORDER BY id_turno ASC LIMIT 1;');
+      const turno = await queryOne('SELECT id_turno, nombre FROM TURNO ORDER BY id_turno ASC LIMIT 1;');
       if (!turno) {
         res.status(400).json({ error: 'No hay turnos configurados para crear un lote simulado' });
         return;
@@ -42,18 +43,25 @@ simuladorRouter.post('/disparar', async (req, res) => {
       const idUsuario = await resolveOperadorId(req.body?.id_usuario);
       const countRes = await queryOne('SELECT COALESCE(MAX(id_lote), 0) AS max_id FROM LOTE;');
       const nextNum = Number(countRes?.max_id || 0) + 1;
-      const correlativoLote = `LOT-2026-${String(nextNum).padStart(3, '0')}`;
-      const nowIsoLote = new Date().toISOString();
+      const nowDateLote = new Date();
+      const nowIsoLote = nowDateLote.toISOString();
+      const correlativoLote = generarCorrelativoLote(nowDateLote, turno.id_turno, turno.nombre, nextNum);
 
       const insertLoteRes = await run(
         'INSERT INTO LOTE (id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?);',
         [Number(turno.id_turno), idUsuario, correlativoLote, nowIsoLote]
       );
       const newLoteId = Number(insertLoteRes.lastInsertRowid);
-      const correlativoBatch = `BAT-${String(nextNum).padStart(3, '0')}-A`;
+      const correlativoBatch = generarCorrelativoBatch(nowDateLote, turno.id_turno, turno.nombre, nextNum, 'A');
       await run('INSERT INTO BATCH (id_lote, correlativo) VALUES (?, ?);', [newLoteId, correlativoBatch]);
 
-      lote = { id_lote: newLoteId, id_usuario: idUsuario, correlativo: correlativoLote };
+      lote = {
+        id_lote: newLoteId,
+        id_usuario: idUsuario,
+        id_turno: Number(turno.id_turno),
+        correlativo: correlativoLote,
+        fecha_creacion: nowIsoLote
+      };
     } else if (!lote.id_usuario) {
       const idUsuario = await resolveOperadorId(req.body?.id_usuario);
       if (idUsuario) {
@@ -64,7 +72,16 @@ simuladorRouter.post('/disparar', async (req, res) => {
 
     let batches = await query('SELECT id_batch, correlativo FROM BATCH WHERE id_lote = ? ORDER BY id_batch ASC;', [lote.id_lote]);
     if (batches.length === 0) {
-      const correlativoBatch = `BAT-${String(lote.id_lote).padStart(3, '0')}-A`;
+      const turnoLote = lote.id_turno
+        ? await queryOne('SELECT id_turno, nombre FROM TURNO WHERE id_turno = ?;', [lote.id_turno])
+        : null;
+      const correlativoBatch = generarCorrelativoBatch(
+        lote.fecha_creacion || new Date(),
+        lote.id_turno || 1,
+        turnoLote?.nombre || '',
+        lote.id_lote,
+        'A'
+      );
       const insertBatchRes = await run('INSERT INTO BATCH (id_lote, correlativo) VALUES (?, ?);', [lote.id_lote, correlativoBatch]);
       batches = [{ id_batch: Number(insertBatchRes.lastInsertRowid), correlativo: correlativoBatch }];
     }

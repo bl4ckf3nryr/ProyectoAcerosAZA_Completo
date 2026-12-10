@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query, queryOne, run } from '../../config/db.js';
 import { authenticateServiceOrUser, authenticateJWT } from '../../shared/middlewares/auth.middleware.js';
+import { generarCorrelativoLote } from '../../shared/helpers/correlativoHelper.js';
 
 export const inspeccionesRouter = Router();
 
@@ -279,7 +280,7 @@ inspeccionesRouter.post('/lotes', authenticateServiceOrUser, async (req, res) =>
       return;
     }
 
-    const turnoValid = await queryOne('SELECT id_turno FROM TURNO WHERE id_turno = ?;', [turnoId]);
+    const turnoValid = await queryOne('SELECT id_turno, nombre FROM TURNO WHERE id_turno = ?;', [turnoId]);
     if (!turnoValid) {
       res.status(400).json({ error: `El turno con ID ${turnoId} no existe` });
       return;
@@ -302,8 +303,11 @@ inspeccionesRouter.post('/lotes', authenticateServiceOrUser, async (req, res) =>
 
     const maxRes = await queryOne('SELECT COALESCE(MAX(id_lote), 0) AS max_id FROM LOTE;');
     const nextNum = Number(maxRes?.max_id || 0) + 1;
-    const finalCorrelativo = (correlativo && String(correlativo).trim()) || `LOT-2026-${String(nextNum).padStart(3, '0')}`;
-    const fechaCreacion = new Date().toISOString();
+    const fechaCreacionDate = new Date();
+    const fechaCreacion = fechaCreacionDate.toISOString();
+    const finalCorrelativo =
+      (correlativo && String(correlativo).trim()) ||
+      generarCorrelativoLote(fechaCreacionDate, turnoId, turnoValid.nombre, nextNum);
 
     const insertRes = await run(
       'INSERT INTO LOTE (id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?);',

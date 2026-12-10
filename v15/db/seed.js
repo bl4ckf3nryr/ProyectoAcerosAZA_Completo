@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { queryOne, exec, batch } from '../backend/config/db.js';
+import { generarCorrelativoLote, generarCorrelativoBatch } from '../backend/shared/helpers/correlativoHelper.js';
 
 const TOTAL_LOTES = 125;
 const BATCHES_POR_LOTE = 4;
@@ -120,34 +121,39 @@ export async function seedDatabase(force = false) {
     { sql: 'INSERT INTO TURNO (id_turno, nombre, hora_inicio, hora_fin) VALUES (?, ?, ?, ?);', args: [3, 'Noche', '00:00', '08:00'] }
   ]);
 
-  // 5. LOTES (125 lotes con operador responsable asignado)
+  // 5. LOTES (125 lotes con operador responsable asignado y correlativo semántico)
   const now = new Date('2026-10-12T10:00:00Z');
   const lotesFechas = [];
+  const lotesMeta = [];
   const loteStmts = [];
   const operadoresIds = [3, 4, 5];
+  const turnosNombre = { 1: 'Mañana', 2: 'Tarde', 3: 'Noche' };
   const insertLoteSql = 'INSERT INTO LOTE (id_lote, id_turno, id_usuario, correlativo, fecha_creacion) VALUES (?, ?, ?, ?, ?);';
 
   for (let l = 1; l <= TOTAL_LOTES; l++) {
     const turnoId = ((l - 1) % 3) + 1;
+    const turnoNombre = turnosNombre[turnoId];
     const idUsuario = operadoresIds[Math.floor(Math.random() * operadoresIds.length)];
     const daysAgo = Math.floor(((TOTAL_LOTES - l) / TOTAL_LOTES) * 60);
     const date = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000);
-    const correlativo = `LOT-2026-${String(l).padStart(3, '0')}`;
+    const correlativo = generarCorrelativoLote(date, turnoId, turnoNombre, l);
     const isoDate = date.toISOString();
     lotesFechas.push(isoDate);
+    lotesMeta.push({ date, turnoId, turnoNombre });
     loteStmts.push({ sql: insertLoteSql, args: [l, turnoId, idUsuario, correlativo, isoDate] });
   }
   await batch(loteStmts);
 
-  // 6. BATCHES (500 batches: 4 por lote)
+  // 6. BATCHES (500 batches: 4 por lote con correlativo semántico consistente con su lote)
   const letras = ['A', 'B', 'C', 'D'];
   let batchIdCounter = 1;
   const batchStmts = [];
   const insertBatchSql = 'INSERT INTO BATCH (id_batch, id_lote, correlativo) VALUES (?, ?, ?);';
 
   for (let l = 1; l <= TOTAL_LOTES; l++) {
+    const meta = lotesMeta[l - 1];
     for (let b = 0; b < BATCHES_POR_LOTE; b++) {
-      const correlativo = `BAT-${String(l).padStart(3, '0')}-${letras[b]}`;
+      const correlativo = generarCorrelativoBatch(meta.date, meta.turnoId, meta.turnoNombre, l, letras[b]);
       batchStmts.push({ sql: insertBatchSql, args: [batchIdCounter, l, correlativo] });
       batchIdCounter++;
     }
