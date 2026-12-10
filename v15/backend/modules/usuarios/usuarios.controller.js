@@ -38,6 +38,40 @@ usuariosRouter.get('/', authenticateJWT, requireRole('Administrador'), async (_r
 });
 
 /**
+ * GET /api/usuarios/bloqueados
+ * Lista usuarios con cuenta bloqueada (habilitado = 0) para Supervisor y Administrador.
+ */
+usuariosRouter.get(
+  '/bloqueados',
+  authenticateJWT,
+  requireRole('Supervisor', 'Administrador'),
+  async (_req, res) => {
+    try {
+      const usuarios = await query(`
+        SELECT 
+          u.id_usuario,
+          u.id_rol,
+          u.nombre_usuario,
+          u.rut,
+          u.apellido,
+          u.habilitado,
+          u.intentos_fallidos,
+          r.nombre AS rol_nombre
+        FROM USUARIO u
+        JOIN ROL r ON u.id_rol = r.id_rol
+        WHERE u.habilitado = 0
+        ORDER BY u.id_usuario ASC;
+      `);
+
+      res.json({ usuarios });
+    } catch (err) {
+      console.error('[USUARIOS] Error al listar usuarios bloqueados:', err);
+      res.status(500).json({ error: 'Error al consultar usuarios bloqueados' });
+    }
+  }
+);
+
+/**
  * POST /api/usuarios
  */
 usuariosRouter.post('/', authenticateJWT, requireRole('Administrador'), async (req, res) => {
@@ -178,14 +212,26 @@ usuariosRouter.put('/:id', authenticateJWT, requireRole('Administrador'), async 
 
 /**
  * PUT /api/usuarios/:id/toggle-estado
+ * Permite desbloquear o alternar estado a Administrador y Supervisor.
  */
-usuariosRouter.put('/:id/toggle-estado', authenticateJWT, requireRole('Administrador'), async (req, res) => {
+usuariosRouter.put('/:id/toggle-estado', authenticateJWT, requireRole('Administrador', 'Supervisor'), async (req, res) => {
   const id = Number(req.params.id);
 
   try {
-    const usuario = await queryOne('SELECT id_usuario, nombre_usuario, habilitado FROM USUARIO WHERE id_usuario = ?;', [id]);
+    const usuario = await queryOne(`
+      SELECT u.id_usuario, u.nombre_usuario, u.habilitado, r.nombre AS rol_nombre
+      FROM USUARIO u
+      JOIN ROL r ON u.id_rol = r.id_rol
+      WHERE u.id_usuario = ?;
+    `, [id]);
+
     if (!usuario) {
       res.status(404).json({ error: 'Usuario no encontrado' });
+      return;
+    }
+
+    if (req.user?.rol === 'Supervisor' && usuario.habilitado === 1 && usuario.rol_nombre === 'Administrador') {
+      res.status(403).json({ error: 'Un Supervisor no puede inhabilitar cuentas de Administrador' });
       return;
     }
 
@@ -197,7 +243,7 @@ usuariosRouter.put('/:id/toggle-estado', authenticateJWT, requireRole('Administr
       nuevoEstado === 0 ? 'DESHABILITAR' : 'EDITAR',
       'USUARIO',
       id,
-      `Usuario "${usuario.nombre_usuario}" ${nuevoEstado === 1 ? 'habilitado' : 'deshabilitado'}`
+      `Usuario "${usuario.nombre_usuario}" ${nuevoEstado === 1 ? 'habilitado/desbloqueado' : 'deshabilitado'} por ${req.user?.rol || 'Sistema'}`
     );
 
     res.json({ 

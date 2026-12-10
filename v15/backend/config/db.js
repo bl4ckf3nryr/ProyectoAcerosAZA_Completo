@@ -97,6 +97,13 @@ CREATE TABLE IF NOT EXISTS AUDITORIA (
     FOREIGN KEY (usuario_id) REFERENCES USUARIO(id_usuario) ON UPDATE CASCADE ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS CONFIGURACION (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL,
+    descripcion TEXT,
+    actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_inspeccion_fecha_lote ON INSPECCION (fecha_hora, id_lote);
 CREATE INDEX IF NOT EXISTS idx_inspeccion_receta ON INSPECCION (id_receta);
 CREATE INDEX IF NOT EXISTS idx_lote_turno ON LOTE (id_turno);
@@ -188,6 +195,28 @@ async function applyMigrations(libsqlClient) {
         `);
       }
       await libsqlClient.execute('CREATE INDEX IF NOT EXISTS idx_lote_usuario ON LOTE (id_usuario);');
+    }
+
+    // Migración 007: Tabla CONFIGURACION y valores de seguridad predeterminados
+    await libsqlClient.execute(`
+      CREATE TABLE IF NOT EXISTS CONFIGURACION (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL,
+        descripcion TEXT,
+        actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    const defaultConfigs = [
+      ['MAX_LOGIN_ATTEMPTS', '3', 'Máximo de intentos fallidos antes de bloquear la cuenta'],
+      ['RATE_LIMIT_WINDOW_MS', '900000', 'Ventana de tiempo del limitador de tasa en milisegundos'],
+      ['RATE_LIMIT_MAX_REQ', '5', 'Máximo de solicitudes por IP permitidas en la ventana de tiempo'],
+    ];
+    for (const [clave, valor, descripcion] of defaultConfigs) {
+      await libsqlClient.execute({
+        sql: 'INSERT OR IGNORE INTO CONFIGURACION (clave, valor, descripcion) VALUES (?, ?, ?);',
+        args: [clave, valor, descripcion],
+      });
     }
   } catch (err) {
     console.error('[DB] Error verificando o aplicando migraciones en LibSQL:', err);

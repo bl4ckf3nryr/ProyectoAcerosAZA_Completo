@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext.jsx';
 import { api } from '../../services/api.js';
+import { Footer } from '../../components/layout/Footer.jsx';
 import { 
   Flame, 
   Lock, 
@@ -332,14 +333,7 @@ export function ResetPasswordView({ token: propToken, onReturnToLogin }) {
         </div>
 
         {/* Footer credits */}
-        <div className="px-8 py-3.5 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 text-center">
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Desarrollado para <span className="font-semibold text-slate-800 dark:text-slate-200">Aceros AZA / INACAP</span>
-          </p>
-          <p className="text-[10px] text-slate-500 mt-0.5">
-            Equipo: Lancelot Castro & Rodrigo Mancilla
-          </p>
-        </div>
+        <Footer compact />
 
       </div>
     </div>

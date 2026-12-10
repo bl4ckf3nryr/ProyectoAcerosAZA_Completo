@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { Navbar } from './components/layout/Navbar.jsx';
+import { Footer } from './components/layout/Footer.jsx';
 import { LoginView } from './views/auth/LoginView.jsx';
 import { ResetPasswordView } from './views/auth/ResetPasswordView.jsx';
 import { OperadorView } from './views/operador/OperadorView.jsx';
@@ -12,7 +13,6 @@ import { AdminPanelView } from './views/administrador/AdminPanelView.jsx';
 import { SimuladorModal } from './components/common/SimuladorModal.jsx';
 import { ProtectedRoute } from './components/auth/ProtectedRoute.jsx';
 import { ForbiddenToast } from './components/common/ForbiddenToast.jsx';
-import { Flame } from 'lucide-react';
 
 function isAdminPath(pathname) {
   return pathname === '/admin' || pathname === '/admin/panel' || pathname.startsWith('/admin/');
@@ -211,15 +211,7 @@ function AppContent() {
       <ForbiddenToast />
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950/90 py-5 text-slate-500 text-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Flame size={15} className="text-orange-500" />
-            <span className="font-semibold text-slate-300">Aceros AZA S.A.</span>
-            <span>— Sistema Web de Monitoreo y Trazabilidad del Trefilado</span>
-          </div>
-        </div>
-      </footer>
+      <Footer />
 
       {/* Floating Simulator Modal */}
       <SimuladorModal

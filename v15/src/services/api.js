@@ -174,6 +174,8 @@ export const api = {
   // Usuarios
   getUsuarios: () => request('/usuarios'),
 
+  getUsuariosBloqueados: () => request('/usuarios/bloqueados'),
+
   crearUsuario: (data) =>
     request('/usuarios', {
       method: 'POST',
@@ -313,6 +315,15 @@ export const api = {
 
     return data;
   },
+
+  // Configuración de Seguridad (Admin)
+  getSeguridadConfig: () => request('/config/seguridad'),
+
+  updateSeguridadConfig: (data) =>
+    request('/config/seguridad', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 
   // Simulador
   dispararSimulador: () => request('/simulador/disparar', { method: 'POST' }),

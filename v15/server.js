@@ -17,6 +17,11 @@ import { simuladorRouter } from './backend/modules/simulador/simulador.controlle
 import { auditoriaRouter } from './backend/modules/auditoria/auditoria.controller.js';
 import { alertasRouter } from './backend/modules/alertas/alertas.controller.js';
 import { importarRouter } from './backend/modules/importar/importar.controller.js';
+import {
+  configRouter,
+  getSeguridadConfig,
+  onSecurityConfigChange,
+} from './backend/modules/config/config.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -97,18 +102,28 @@ async function startServer() {
     await seedDatabase(false);
   }
 
-  // Limitador de tasa para endpoints críticos de autenticación (5 intentos por IP cada 15 min)
-  const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 5,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Demasiados intentos. Intente de nuevo en 15 minutos.' },
+  // Limitador de tasa dinámico para endpoints críticos de autenticación
+  let securityCfg = await getSeguridadConfig();
+  const buildAuthLimiter = (cfg) =>
+    rateLimit({
+      windowMs: cfg.RATE_LIMIT_WINDOW_MS,
+      max: cfg.RATE_LIMIT_MAX_REQ,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Demasiados intentos. Intente de nuevo en 15 minutos.' },
+    });
+
+  let activeAuthLimiter = buildAuthLimiter(securityCfg);
+  onSecurityConfigChange((updatedCfg) => {
+    securityCfg = updatedCfg;
+    activeAuthLimiter = buildAuthLimiter(updatedCfg);
   });
 
+  const dynamicAuthLimiter = (req, res, next) => activeAuthLimiter(req, res, next);
+
   // Registro de rutas API REST
-  app.use('/api/auth/login', authLimiter);
-  app.use('/api/auth/recuperar-password', authLimiter);
+  app.use('/api/auth/login', dynamicAuthLimiter);
+  app.use('/api/auth/recuperar-password', dynamicAuthLimiter);
   app.use('/api/auth', authRouter);
   app.use('/api/inspecciones', inspeccionesRouter);
   app.use('/api/observaciones', observacionesRouter);
@@ -120,6 +135,7 @@ async function startServer() {
   app.use('/api/admin/auditoria', auditoriaRouter);
   app.use('/api/alertas', alertasRouter);
   app.use('/api/importar', importarRouter);
+  app.use('/api/config', configRouter);
 
   // Endpoint de verificación de salud
   app.get('/api/health', (_req, res) => {

@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
 import { Flame, Lock, User, AlertCircle, ArrowRight, KeyRound, Sun, Moon } from 'lucide-react';
 import { RecuperarPasswordModal } from '../../components/auth/RecuperarPasswordModal.jsx';
+import { Footer } from '../../components/layout/Footer.jsx';
 
 export function LoginView({ onNavigateToReset }) {
   const { login } = useAuth();
@@ -133,14 +134,7 @@ export function LoginView({ onNavigateToReset }) {
         </div>
 
         {/* Footer credits */}
-        <div className="px-8 py-3.5 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 text-center">
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Desarrollado para <span className="font-semibold text-slate-800 dark:text-slate-200">Aceros AZA / INACAP</span>
-          </p>
-          <p className="text-[10px] text-slate-500 mt-0.5">
-            Equipo: Lancelot Castro
-          </p>
-        </div>
+        <Footer compact />
 
       </div>
 

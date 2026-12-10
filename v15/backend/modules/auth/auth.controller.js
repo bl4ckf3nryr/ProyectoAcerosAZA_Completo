@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { queryOne, run, query } from '../../config/db.js';
 import { JWT_SECRET, authenticateJWT } from '../../shared/middlewares/auth.middleware.js';
+import { getSeguridadConfig } from '../config/config.controller.js';
 
 export const authRouter = Router();
 
@@ -67,16 +68,19 @@ authRouter.post('/login', async (req, res) => {
 
     const passwordOk = bcrypt.compareSync(password, user.password_hash);
 
+    const { MAX_LOGIN_ATTEMPTS } = await getSeguridadConfig();
+    const maxIntentos = Math.max(1, Number(MAX_LOGIN_ATTEMPTS || 3));
+
     if (!passwordOk) {
       const nuevosIntentos = (user.intentos_fallidos || 0) + 1;
-      if (nuevosIntentos >= 3) {
+      if (nuevosIntentos >= maxIntentos) {
         await run('UPDATE USUARIO SET intentos_fallidos = ?, habilitado = 0 WHERE id_usuario = ?', [nuevosIntentos, user.id_usuario]);
         res.status(403).json({ 
-          error: 'Ha superado el límite de 3 intentos fallidos. Su cuenta ha sido bloqueada por seguridad corporativa de Aceros AZA.' 
+          error: `Ha superado el límite de ${maxIntentos} intentos fallidos. Su cuenta ha sido bloqueada por seguridad corporativa de Aceros AZA.` 
         });
       } else {
         await run('UPDATE USUARIO SET intentos_fallidos = ? WHERE id_usuario = ?', [nuevosIntentos, user.id_usuario]);
-        const restantes = 3 - nuevosIntentos;
+        const restantes = maxIntentos - nuevosIntentos;
         res.status(401).json({ 
           error: `Contraseña incorrecta. Le quedan ${restantes} intento(s) antes del bloqueo automático de la cuenta.` 
         });

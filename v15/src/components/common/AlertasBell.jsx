@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, AlertTriangle, CheckCircle2, Check } from 'lucide-react';
+import { Bell, AlertTriangle, CheckCircle2, Check, UserX } from 'lucide-react';
 import { api } from '../../services/api.js';
 
 /**
@@ -44,14 +44,16 @@ function reproducirSonidoAlerta() {
 export function AlertasBell() {
   const [alerta, setAlerta] = useState({
     total_rechazos: 0,
+    total_bloqueos: 0,
     ultimo_lote: null,
-    mensaje: 'Sin rechazos recientes',
+    mensaje: 'Sin rechazos ni bloqueos recientes',
   });
   const [open, setOpen] = useState(false);
   const [leida, setLeida] = useState(false);
 
   const containerRef = useRef(null);
-  const prevCountRef = useRef(null);
+  const prevRechazosRef = useRef(null);
+  const prevBloqueosRef = useRef(null);
   const prevLoteRef = useRef(null);
 
   useEffect(() => {
@@ -62,46 +64,55 @@ export function AlertasBell() {
         const data = await api.getAlertasRechazos();
         if (!active || !data) return;
 
-        const nuevoTotal = Number(data.total_rechazos || 0);
+        const nuevoRechazos = Number(data.total_rechazos || 0);
+        const nuevoBloqueos = Number(data.total_bloqueos || 0);
         const nuevoLote = data.ultimo_lote || null;
-        const nuevoMensaje = data.mensaje || 'Sin rechazos recientes';
+        const nuevoMensaje = data.mensaje || 'Sin rechazos ni bloqueos recientes';
 
-        if (prevCountRef.current !== null) {
-          // Si cambió el lote o aumentaron los rechazos, reactivar visibilidad del contador
-          if (
-            nuevoTotal > 0 &&
-            (nuevoLote !== prevLoteRef.current || nuevoTotal > prevCountRef.current)
-          ) {
+        if (prevRechazosRef.current !== null && prevBloqueosRef.current !== null) {
+          const aumentoRechazos = nuevoRechazos > prevRechazosRef.current;
+          const aumentoBloqueos = nuevoBloqueos > prevBloqueosRef.current;
+          const cambioLoteConRechazos = nuevoRechazos > 0 && nuevoLote !== prevLoteRef.current;
+
+          if (aumentoRechazos || aumentoBloqueos || cambioLoteConRechazos) {
             setLeida(false);
-          } else if (nuevoTotal === 0) {
+          } else if (nuevoRechazos === 0 && nuevoBloqueos === 0) {
             setLeida(false);
           }
 
-          // Reproducir sonido y actualizar estado visual en el mismo ciclo
-          if (nuevoTotal > prevCountRef.current) {
+          // Reproducir sonido cuando aumente cualquiera de los dos contadores
+          if (aumentoRechazos || aumentoBloqueos) {
             reproducirSonidoAlerta();
           }
         }
 
-        prevCountRef.current = nuevoTotal;
+        prevRechazosRef.current = nuevoRechazos;
+        prevBloqueosRef.current = nuevoBloqueos;
         prevLoteRef.current = nuevoLote;
 
         setAlerta({
-          total_rechazos: nuevoTotal,
+          total_rechazos: nuevoRechazos,
+          total_bloqueos: nuevoBloqueos,
           ultimo_lote: nuevoLote,
           mensaje: nuevoMensaje,
         });
       } catch (err) {
-        console.error('[ALERTAS] Error al consultar alertas de rechazos:', err);
+        console.error('[ALERTAS] Error al consultar alertas del sistema:', err);
       }
     };
 
     consultarAlertas();
     const intervalId = setInterval(consultarAlertas, 10000);
 
+    const handleRefreshEvent = () => {
+      consultarAlertas();
+    };
+    window.addEventListener('aza:alertas-refresh', handleRefreshEvent);
+
     return () => {
       active = false;
       clearInterval(intervalId);
+      window.removeEventListener('aza:alertas-refresh', handleRefreshEvent);
     };
   }, []);
 
@@ -127,8 +138,10 @@ export function AlertasBell() {
     };
   }, []);
 
-  const hayRechazos = alerta.total_rechazos > 0;
-  const mostrarContador = hayRechazos && !leida;
+  const totalAlertas = alerta.total_rechazos + alerta.total_bloqueos;
+  const hayAlertas = totalAlertas > 0;
+  const mostrarContador = hayAlertas && !leida;
+  const resumenConteos = `${alerta.total_rechazos} ${alerta.total_rechazos === 1 ? 'rechazo' : 'rechazos'}, ${alerta.total_bloqueos} ${alerta.total_bloqueos === 1 ? 'bloqueo' : 'bloqueos'}`;
 
   const handleMarcarLeidas = () => {
     setLeida(true);
@@ -139,10 +152,10 @@ export function AlertasBell() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Alertas de inspecciones rechazadas"
+        aria-label="Alertas de rechazos y bloqueos"
         aria-expanded={open}
         aria-haspopup="true"
-        title={alerta.mensaje}
+        title={resumenConteos}
         className={`relative p-2 rounded-lg transition cursor-pointer ${
           mostrarContador
             ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70'
@@ -152,7 +165,7 @@ export function AlertasBell() {
         <Bell size={18} />
         {mostrarContador && (
           <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center shadow-sm">
-            {alerta.total_rechazos > 99 ? '99+' : alerta.total_rechazos}
+            {totalAlertas > 99 ? '99+' : totalAlertas}
           </span>
         )}
       </button>
@@ -160,37 +173,57 @@ export function AlertasBell() {
       {open && (
         <div
           role="dialog"
-          aria-label="Panel de alertas de calidad"
-          className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden"
+          aria-label="Panel de alertas de calidad y seguridad"
+          className="absolute right-0 mt-2 w-84 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-              Alertas de Calidad
+              Centro de Alertas
             </span>
-            {alerta.ultimo_lote && (
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {alerta.ultimo_lote}
-              </span>
-            )}
+            <span className="text-[11px] font-mono font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+              {resumenConteos}
+            </span>
           </div>
 
           <div className="p-4 space-y-3">
-            {hayRechazos ? (
-              <div className="flex items-start gap-3">
-                <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400 shrink-0">
-                  <AlertTriangle size={16} />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                    {alerta.mensaje}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Lote monitoreado:{' '}
-                    <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                      {alerta.ultimo_lote}
-                    </span>
-                  </p>
-                </div>
+            {hayAlertas ? (
+              <div className="space-y-3">
+                {alerta.total_rechazos > 0 && (
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400 shrink-0">
+                      <AlertTriangle size={16} />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                        {alerta.total_rechazos}{' '}
+                        {alerta.total_rechazos === 1 ? 'inspección rechazada' : 'inspecciones rechazadas'} en el último lote
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Lote monitoreado:{' '}
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                          {alerta.ultimo_lote}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {alerta.total_bloqueos > 0 && (
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 shrink-0">
+                      <UserX size={16} />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                        {alerta.total_bloqueos}{' '}
+                        {alerta.total_bloqueos === 1 ? 'cuenta de usuario bloqueada' : 'cuentas de usuario bloqueadas'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Puede revisar y desbloquear cuentas desde el Dashboard del Supervisor.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex items-start gap-3">
@@ -202,14 +235,17 @@ export function AlertasBell() {
                     {alerta.mensaje}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    El último lote registrado no presenta rechazos activos.
+                    Sin rechazos activos ni cuentas bloqueadas en el sistema.
                   </p>
                 </div>
               </div>
             )}
 
-            {hayRechazos && (
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end">
+            {hayAlertas && (
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                  {resumenConteos}
+                </span>
                 {!leida ? (
                   <button
                     type="button"

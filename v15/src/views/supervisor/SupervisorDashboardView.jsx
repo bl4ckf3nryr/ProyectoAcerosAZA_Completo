@@ -28,7 +28,9 @@ import {
   RefreshCw,
   Filter,
   Maximize2,
-  Users
+  Users,
+  LockOpen,
+  UserX
 } from 'lucide-react';
 
 export function SupervisorDashboardView() {
@@ -71,6 +73,10 @@ export function SupervisorDashboardView() {
   });
 
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [blockedUsers, setBlockedUsers] = useState([]);
+  const [loadingBlocked, setLoadingBlocked] = useState(true);
+  const [unblockingId, setUnblockingId] = useState(null);
+  const [unlockFeedback, setUnlockFeedback] = useState('');
 
   useEffect(() => {
     async function loadMeta() {
@@ -122,17 +128,46 @@ export function SupervisorDashboardView() {
     }
   };
 
+  const loadBlockedUsers = async () => {
+    setLoadingBlocked(true);
+    try {
+      const res = await api.getUsuariosBloqueados();
+      setBlockedUsers(res.usuarios || []);
+    } catch (err) {
+      console.error('[SUPERVISOR] Error al cargar usuarios bloqueados:', err);
+    } finally {
+      setLoadingBlocked(false);
+    }
+  };
+
   useEffect(() => {
     loadDashboardData();
+    loadBlockedUsers();
   }, [fechaDesde, fechaHasta, recetaId, estadoFilter, turnoId, loteId]);
 
   useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
       loadDashboardData();
+      loadBlockedUsers();
     }, 10000);
     return () => clearInterval(interval);
   }, [autoRefresh, fechaDesde, fechaHasta, recetaId, estadoFilter, turnoId, loteId]);
+
+  const handleDesbloquearUsuario = async (usuario) => {
+    setUnblockingId(usuario.id_usuario);
+    setUnlockFeedback('');
+    try {
+      await api.toggleUsuarioEstado(usuario.id_usuario);
+      setUnlockFeedback(`Usuario "${usuario.nombre_usuario}" desbloqueado exitosamente.`);
+      await loadBlockedUsers();
+      window.dispatchEvent(new CustomEvent('aza:alertas-refresh'));
+    } catch (err) {
+      setUnlockFeedback(`Error al desbloquear a "${usuario.nombre_usuario}": ${err.message}`);
+    } finally {
+      setUnblockingId(null);
+    }
+  };
 
   const handleRecipeClick = (entry) => {
     if (!entry) return;
@@ -302,6 +337,22 @@ export function SupervisorDashboardView() {
           >
             <Download size={13} />
             <span>Exportar CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.getElementById('supervisor-usuarios-bloqueados');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer shadow-xs ${
+              blockedUsers.length > 0
+                ? 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <UserX size={13} />
+            <span>Usuarios Bloqueados ({blockedUsers.length})</span>
           </button>
 
           <button
@@ -854,6 +905,84 @@ export function SupervisorDashboardView() {
             </p>
           )}
         </div>
+      </div>
+
+      {/* Sección: Usuarios Bloqueados (Desbloqueo por Supervisor) */}
+      <div
+        id="supervisor-usuarios-bloqueados"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-md space-y-4 transition-colors"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <UserX size={16} className="text-rose-500" />
+              <span>Usuarios Bloqueados</span>
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Cuentas inhabilitadas por superar el máximo de intentos fallidos (`habilitado = 0`). Puede habilitarlas directamente.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadBlockedUsers}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw size={13} className={loadingBlocked ? 'animate-spin' : ''} />
+            <span>Actualizar</span>
+          </button>
+        </div>
+
+        {unlockFeedback && (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-medium">
+            {unlockFeedback}
+          </div>
+        )}
+
+        {blockedUsers.length === 0 ? (
+          <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 size={16} />
+            <span>No hay cuentas de usuario bloqueadas actualmente.</span>
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 uppercase">
+                <tr>
+                  <th className="py-2.5 px-4 border-b border-slate-200 dark:border-slate-800">Usuario</th>
+                  <th className="py-2.5 px-4 border-b border-slate-200 dark:border-slate-800">RUT</th>
+                  <th className="py-2.5 px-4 border-b border-slate-200 dark:border-slate-800">Rol</th>
+                  <th className="py-2.5 px-4 border-b border-slate-200 dark:border-slate-800">Intentos Fallidos</th>
+                  <th className="py-2.5 px-4 border-b border-slate-200 dark:border-slate-800 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {blockedUsers.map((u) => (
+                  <tr key={u.id_usuario} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-white">
+                      {u.nombre_usuario} {u.apellido ? `(${u.apellido})` : ''}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono text-slate-600 dark:text-slate-300">{u.rut}</td>
+                    <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{u.rol_nombre}</td>
+                    <td className="py-2.5 px-4 font-mono font-bold text-rose-600 dark:text-rose-400">
+                      {u.intentos_fallidos}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDesbloquearUsuario(u)}
+                        disabled={unblockingId === u.id_usuario}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+                      >
+                        <LockOpen size={13} />
+                        <span>{unblockingId === u.id_usuario ? 'Desbloqueando...' : 'Desbloquear'}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Drill-down Modal */}
