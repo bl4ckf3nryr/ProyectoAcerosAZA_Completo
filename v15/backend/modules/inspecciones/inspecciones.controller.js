@@ -151,7 +151,7 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
       ${whereClause};
     `;
     const countRes = await queryOne(countSql, params);
-    const total = countRes ? countRes.total : 0;
+    const total = countRes ? Number(countRes.total || 0) : 0;
 
     const dataSql = `
       SELECT 

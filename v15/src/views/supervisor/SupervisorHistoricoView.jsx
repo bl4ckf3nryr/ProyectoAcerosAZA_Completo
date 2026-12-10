@@ -37,7 +37,7 @@ export function SupervisorHistoricoView() {
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
-  const [limite] = useState(20);
+  const [limite, setLimite] = useState(20);
   const [exportingCsv, setExportingCsv] = useState(false);
 
   const [summaryKpis, setSummaryKpis] = useState({
@@ -138,7 +138,7 @@ export function SupervisorHistoricoView() {
 
   useEffect(() => {
     cargarHistorico();
-  }, [pagina, filtroFechaDesde, filtroFechaHasta, filtroLote, filtroReceta, filtroEstado, filtroTurno, sortBy, sortOrder]);
+  }, [pagina, limite, filtroFechaDesde, filtroFechaHasta, filtroLote, filtroReceta, filtroEstado, filtroTurno, sortBy, sortOrder]);
 
   const limpiarFiltros = () => {
     setFiltroFechaDesde('');
@@ -656,28 +656,57 @@ export function SupervisorHistoricoView() {
         </div>
 
         {/* Paginación */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs transition-colors">
+        <div className="p-4 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs transition-colors">
           <div className="text-slate-600 dark:text-slate-400">
-            Mostrando <span className="text-slate-900 dark:text-white font-mono font-semibold">{inspecciones.length}</span> de <span className="text-slate-900 dark:text-white font-mono font-semibold">{total}</span> registros
+            {total === 0 || inspecciones.length === 0 ? (
+              <>Mostrando <span className="text-slate-900 dark:text-white font-mono font-semibold">0</span> de <span className="text-slate-900 dark:text-white font-mono font-semibold">{total}</span> registros</>
+            ) : (
+              <>
+                Mostrando{' '}
+                <span className="text-slate-900 dark:text-white font-mono font-semibold">
+                  {(pagina - 1) * limite + 1}–{Math.min((pagina - 1) * limite + inspecciones.length, total)}
+                </span>{' '}
+                de <span className="text-slate-900 dark:text-white font-mono font-semibold">{total}</span> registros
+              </>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setPagina(p => Math.max(1, p - 1))}
-              disabled={pagina <= 1}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer border border-slate-200 dark:border-transparent"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="px-2 font-mono text-slate-800 dark:text-slate-300 font-bold">
-              {pagina} / {totalPaginas}
-            </span>
-            <button
-              onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
-              disabled={pagina >= totalPaginas}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer border border-slate-200 dark:border-transparent"
-            >
-              <ChevronRight size={16} />
-            </button>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+              <span>Por página:</span>
+              <select
+                value={limite}
+                onChange={(e) => {
+                  setLimite(Number(e.target.value));
+                  setPagina(1);
+                }}
+                aria-label="Registros por página"
+                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPagina(p => Math.max(1, p - 1))}
+                disabled={pagina <= 1}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer border border-slate-200 dark:border-transparent"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="px-2 font-mono text-slate-800 dark:text-slate-300 font-bold">
+                {pagina} / {totalPaginas}
+              </span>
+              <button
+                onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
+                disabled={pagina >= totalPaginas}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer border border-slate-200 dark:border-transparent"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
