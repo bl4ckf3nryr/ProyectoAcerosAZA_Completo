@@ -111,25 +111,37 @@ export function AdminPanelView({ initialTab = 'recetas' }) {
         {/* Glow de acento administrativo en fondo */}
         <div className="absolute top-0 right-0 w-80 h-32 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
         
-        <div className="flex items-start gap-4 relative z-10">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-600 to-indigo-700 flex items-center justify-center text-white shadow-lg shadow-purple-600/25 shrink-0">
-            <ShieldCheck size={26} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                Panel de Administración del Sistema
-              </h1>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-600 to-indigo-700 flex items-center justify-center text-white shadow-lg shadow-purple-600/25 shrink-0">
+              <ShieldCheck size={26} />
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Gobierno corporativo de Aceros AZA: gestión de recetas de trefilado, administración de usuarios y auditoría de base de datos.
-            </p>
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                  Panel de Administración del Sistema
+                </h1>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Gobierno corporativo de Aceros AZA: gestión de recetas de trefilado, administración de usuarios y auditoría de base de datos.
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={handleDescargarAuditoriaCsv}
+            disabled={downloadingCsv}
+            className="w-full md:w-auto px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white border border-emerald-500 shadow-md shadow-emerald-600/25 shrink-0"
+          >
+            <Download size={16} />
+            <span>{downloadingCsv ? 'Descargando CSV...' : 'Descargar Informe de Auditoría (CSV)'}</span>
+          </button>
         </div>
 
         {/* Barra de Pestañas Principales del Panel */}
-        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <nav className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none" aria-label="Pestañas de Administración">
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800/80">
+          <nav className="w-full flex items-center gap-2 overflow-x-auto pb-1.5" aria-label="Pestañas de Administración">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeSubTab === tab.id;
@@ -137,7 +149,7 @@ export function AdminPanelView({ initialTab = 'recetas' }) {
                 <button
                   key={tab.id}
                   onClick={() => handleSelectTab(tab.id)}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer whitespace-nowrap border ${
+                  className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer whitespace-nowrap border ${
                     isActive
                       ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white border-orange-500 shadow-md shadow-orange-600/25'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200 dark:bg-slate-950/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 dark:border-slate-800'
@@ -149,16 +161,6 @@ export function AdminPanelView({ initialTab = 'recetas' }) {
               );
             })}
           </nav>
-
-          <button
-            type="button"
-            onClick={handleDescargarAuditoriaCsv}
-            disabled={downloadingCsv}
-            className="px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white border border-emerald-500 shadow-md shadow-emerald-600/25 shrink-0"
-          >
-            <Download size={16} />
-            <span>{downloadingCsv ? 'Descargando CSV...' : 'Descargar Informe de Auditoría (CSV)'}</span>
-          </button>
         </div>
 
         {csvError && (

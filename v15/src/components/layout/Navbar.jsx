@@ -21,6 +21,7 @@ export function Navbar({ activeTab, setActiveTab, onOpenSimulador }) {
 
   if (!user) return null;
 
+  const isOperador = user.rol === 'Operador';
   const isSupervisor = user.rol === 'Supervisor';
   const isAdmin = user.rol === 'Administrador';
 
@@ -53,7 +54,7 @@ export function Navbar({ activeTab, setActiveTab, onOpenSimulador }) {
       id: 'ultimo',
       label: 'Último Resultado',
       icon: Gauge,
-      visible: true,
+      visible: isOperador || isSupervisor,
     },
   ];
 
