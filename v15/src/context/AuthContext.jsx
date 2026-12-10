@@ -34,8 +34,8 @@ export function AuthProvider({ children }) {
     verifyExistingAuth();
   }, []);
 
-  const login = async (nombre_usuario, password) => {
-    const res = await api.login({ nombre_usuario, password });
+  const login = async (nombre_usuario, password, captchaId, captchaRespuesta) => {
+    const res = await api.login({ nombre_usuario, password, captchaId, captchaRespuesta });
     setAuthToken(res.token);
     setTokenState(res.token);
     setUser(res.usuario);

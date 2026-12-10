@@ -71,6 +71,8 @@ async function request(endpoint, options = {}) {
 
 export const api = {
   // Autenticación
+  getCaptcha: () => request('/auth/captcha'),
+
   login: (credentials) =>
     request('/auth/login', {
       method: 'POST',

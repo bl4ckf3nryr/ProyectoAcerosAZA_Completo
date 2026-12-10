@@ -2,11 +2,59 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import svgCaptcha from 'svg-captcha';
 import { queryOne, run, query } from '../../config/db.js';
 import { JWT_SECRET, authenticateJWT } from '../../shared/middlewares/auth.middleware.js';
 import { getSeguridadConfig } from '../config/config.controller.js';
 
 export const authRouter = Router();
+
+// Almacén temporal en memoria para CAPTCHAs (expiración: 5 minutos, uso único)
+const CAPTCHA_TTL_MS = 5 * 60 * 1000;
+const MAX_CAPTCHA_ENTRIES = 5000;
+const captchaStore = new Map();
+
+function limpiarCaptchasExpirados() {
+  const ahora = Date.now();
+  for (const [id, entry] of captchaStore.entries()) {
+    if (entry.expiresAt <= ahora) {
+      captchaStore.delete(id);
+    }
+  }
+}
+
+/**
+ * GET /api/auth/captcha
+ * Genera un CAPTCHA SVG y guarda su respuesta en memoria por 5 minutos
+ */
+authRouter.get('/captcha', (_req, res) => {
+  limpiarCaptchasExpirados();
+  if (captchaStore.size >= MAX_CAPTCHA_ENTRIES) {
+    const oldestKey = captchaStore.keys().next().value;
+    if (oldestKey) captchaStore.delete(oldestKey);
+  }
+
+  const captcha = svgCaptcha.create({
+    size: 5,
+    noise: 2,
+    color: true,
+    background: '#f1f5f9',
+    ignoreChars: '0o1iIlO',
+    width: 160,
+    height: 50,
+  });
+
+  const captchaId = crypto.randomUUID();
+  captchaStore.set(captchaId, {
+    text: captcha.text,
+    expiresAt: Date.now() + CAPTCHA_TTL_MS,
+  });
+
+  res.json({
+    captchaId,
+    svg: captcha.data,
+  });
+});
 
 /**
  * Valida la política corporativa de contraseñas:
@@ -35,13 +83,31 @@ function validarPoliticaPassword(password) {
 
 /**
  * POST /api/auth/login
- * Autenticación mediante credenciales con bloqueo tras 3 intentos fallidos (CU1)
+ * Autenticación mediante credenciales y verificación CAPTCHA con bloqueo tras intentos fallidos (CU1)
  */
 authRouter.post('/login', async (req, res) => {
-  const { nombre_usuario, password } = req.body;
+  const { nombre_usuario, password, captchaId, captchaRespuesta } = req.body;
 
   if (!nombre_usuario || !password) {
     res.status(400).json({ error: 'Debe ingresar nombre de usuario y contraseña' });
+    return;
+  }
+
+  if (!captchaId || typeof captchaId !== 'string' || !captchaRespuesta || typeof captchaRespuesta !== 'string') {
+    res.status(400).json({ error: 'CAPTCHA incorrecto o expirado. Intente de nuevo.' });
+    return;
+  }
+
+  const cleanCaptchaId = captchaId.trim();
+  const captchaEntry = captchaStore.get(cleanCaptchaId);
+  captchaStore.delete(cleanCaptchaId);
+
+  if (
+    !captchaEntry ||
+    captchaEntry.expiresAt <= Date.now() ||
+    captchaEntry.text.toLowerCase() !== captchaRespuesta.trim().toLowerCase()
+  ) {
+    res.status(400).json({ error: 'CAPTCHA incorrecto o expirado. Intente de nuevo.' });
     return;
   }
 

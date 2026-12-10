@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
-import { Flame, Lock, User, AlertCircle, ArrowRight, KeyRound, Sun, Moon } from 'lucide-react';
+import { api } from '../../services/api.js';
+import {
+  Flame,
+  Lock,
+  User,
+  AlertCircle,
+  ArrowRight,
+  KeyRound,
+  Sun,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { RecuperarPasswordModal } from '../../components/auth/RecuperarPasswordModal.jsx';
 import { Footer } from '../../components/layout/Footer.jsx';
 
@@ -10,9 +22,50 @@ export function LoginView({ onNavigateToReset }) {
   const { theme, toggleTheme } = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [captchaId, setCaptchaId] = useState('');
+  const [captchaImageUrl, setCaptchaImageUrl] = useState('');
+  const [captchaRespuesta, setCaptchaRespuesta] = useState('');
+  const [loadingCaptcha, setLoadingCaptcha] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [recuperarModalOpen, setRecuperarModalOpen] = useState(false);
+  const blobUrlRef = useRef(null);
+
+  const cargarCaptcha = useCallback(async () => {
+    setLoadingCaptcha(true);
+    try {
+      const data = await api.getCaptcha();
+      setCaptchaId(data.captchaId || '');
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+      if (data.svg && typeof data.svg === 'string' && data.svg.trim().startsWith('<svg')) {
+        const blob = new Blob([data.svg], { type: 'image/svg+xml' });
+        const objectUrl = URL.createObjectURL(blob);
+        blobUrlRef.current = objectUrl;
+        setCaptchaImageUrl(objectUrl);
+      } else {
+        setCaptchaImageUrl('');
+      }
+    } catch (err) {
+      console.error('[CAPTCHA] Error al obtener código de verificación:', err);
+      setCaptchaId('');
+      setCaptchaImageUrl('');
+    } finally {
+      setLoadingCaptcha(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarCaptcha();
+    return () => {
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+    };
+  }, [cargarCaptcha]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,9 +73,11 @@ export function LoginView({ onNavigateToReset }) {
     setLoading(true);
 
     try {
-      await login(username, password);
+      await login(username, password, captchaId, captchaRespuesta);
     } catch (err) {
       setErrorMsg(err.message || 'Error al iniciar sesión');
+      setCaptchaRespuesta('');
+      await cargarCaptcha();
     } finally {
       setLoading(false);
     }
@@ -121,9 +176,61 @@ export function LoginView({ onNavigateToReset }) {
               </div>
             </div>
 
+            {/* Verificación CAPTCHA */}
+            <div className="pt-1 space-y-2.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                Verificación de Seguridad (CAPTCHA)
+              </label>
+
+              <div className="flex items-center gap-2.5">
+                <div className="flex-1 h-[52px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 flex items-center justify-center overflow-hidden px-2">
+                  {loadingCaptcha ? (
+                    <span className="text-xs text-slate-500">Cargando CAPTCHA...</span>
+                  ) : captchaImageUrl ? (
+                    <img
+                      src={captchaImageUrl}
+                      alt="Código CAPTCHA de verificación"
+                      className="h-[48px] w-auto select-none"
+                    />
+                  ) : (
+                    <span className="text-xs text-rose-600">No disponible</span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaptchaRespuesta('');
+                    cargarCaptcha();
+                  }}
+                  disabled={loadingCaptcha}
+                  title="Recargar CAPTCHA"
+                  className="px-3 py-2.5 h-[52px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <RefreshCw size={14} className={loadingCaptcha ? 'animate-spin' : ''} />
+                  <span>Recargar CAPTCHA</span>
+                </button>
+              </div>
+
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
+                  <ShieldCheck size={16} />
+                </div>
+                <input
+                  type="text"
+                  required
+                  autoComplete="off"
+                  value={captchaRespuesta}
+                  onChange={(e) => setCaptchaRespuesta(e.target.value)}
+                  placeholder="Escribe el código de la imagen"
+                  className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white text-sm placeholder-slate-400 dark:placeholder-slate-600 focus:outline-hidden focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition tracking-widest"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !captchaId}
               className="w-full py-2.5 px-4 bg-orange-600 hover:bg-orange-500 text-white font-semibold text-sm rounded-xl shadow-lg shadow-orange-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <span>{loading ? 'Validando Credenciales...' : 'Ingresar al Sistema'}</span>
