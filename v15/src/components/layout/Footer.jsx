@@ -24,7 +24,7 @@ export function Footer({ compact = false }) {
           <span>— Sistema Web de Monitoreo y Trazabilidad del Trefilado</span>
         </div>
         <div className="font-medium text-slate-700 dark:text-slate-300 text-center sm:text-right">
-          v15.12 — Desarrollado por Lancelot Castro
+          v15.14 — Desarrollado por Lancelot Castro
         </div>
       </div>
     </footer>

@@ -8,30 +8,61 @@ import { seedDatabase } from '../db/seed.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { JWT_SECRET } from '../backend/shared/middlewares/auth.middleware.js';
 import { validarRutChileno } from '../backend/utils/rutValidator.js';
 import { registrarAuditoria } from '../backend/shared/helpers/auditoriaHelper.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
 
 async function runTests() {
   console.log('========================================================');
   console.log(' INICIANDO SUITE DE PRUEBAS AUTOMATIZADAS — ACEROS AZA (JS)');
   console.log('========================================================\n');
 
+  const suiteStartNs = process.hrtime.bigint();
+  const fechaEjecucion = new Date().toISOString();
+  const ambiente = process.env.NODE_ENV || 'development';
+
   let passed = 0;
   let failed = 0;
+  const resultadosPruebas = [];
+  let lastCheckpointNs = process.hrtime.bigint();
 
   function assert(condition, testName) {
-    if (condition) {
+    const evalStartNs = process.hrtime.bigint();
+    const ok = typeof condition === 'function' ? Boolean(condition()) : Boolean(condition);
+    const nowNs = process.hrtime.bigint();
+    const duracionNs = nowNs - lastCheckpointNs;
+    const duracionMs = Number((Number(duracionNs >= 0n ? duracionNs : nowNs - evalStartNs) / 1e6).toFixed(3));
+    const resultado = ok ? 'PASS' : 'FAIL';
+
+    resultadosPruebas.push({
+      nombre: testName,
+      resultado,
+      duracion_ms: duracionMs,
+      timestamp: new Date().toISOString(),
+      ambiente,
+    });
+
+    if (ok) {
       console.log(`  ✓ [PASS] ${testName}`);
       passed++;
     } else {
       console.error(`  ✗ [FAIL] ${testName}`);
       failed++;
     }
+
+    lastCheckpointNs = process.hrtime.bigint();
   }
 
   await getDb();
   await seedDatabase(false);
+  lastCheckpointNs = process.hrtime.bigint();
 
   // 1. Algoritmo de validación de RUT chileno (Módulo 11)
   console.log('\n[1. Validación de RUT Chileno]:');
@@ -260,6 +291,34 @@ async function runTests() {
   assert(opPerfRows.length === 3, `Consulta comparativa devuelve los 3 operadores del sistema (encontrados: ${opPerfRows.length})`);
   const totalInspPorOps = opPerfRows.reduce((acc, r) => acc + Number(r.total_inspecciones || 0), 0);
   assert(totalInspPorOps >= 2000, `Total de inspecciones agrupadas por operador cubre el histórico (${totalInspPorOps})`);
+
+  const suiteEndNs = process.hrtime.bigint();
+  const duracionTotalMs = Number((Number(suiteEndNs - suiteStartNs) / 1e6).toFixed(3));
+
+  let versionApp = '1.0.0';
+  try {
+    const pkgRaw = fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8');
+    const pkg = JSON.parse(pkgRaw);
+    if (pkg?.version) {
+      versionApp = pkg.version;
+    }
+  } catch (err) {
+    console.warn('[TESTS] No se pudo leer la versión desde package.json:', err?.message || err);
+  }
+
+  const reportPayload = {
+    fecha_ejecucion: fechaEjecucion,
+    duracion_total_ms: duracionTotalMs,
+    version_app: versionApp,
+    total_pruebas: passed + failed,
+    total_pasadas: passed,
+    total_fallidas: failed,
+    pruebas: resultadosPruebas,
+  };
+
+  const reportPath = path.join(ROOT_DIR, 'test-report.json');
+  fs.writeFileSync(reportPath, `${JSON.stringify(reportPayload, null, 2)}\n`, 'utf8');
+  console.log(`[REPORTE] Metadatos de pruebas guardados en ${reportPath}`);
 
   console.log('\n========================================================');
   console.log(` RESULTADOS FINALES: ${passed} PASADAS | ${failed} FALLIDAS`);
