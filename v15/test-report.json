@@ -1,0 +1,339 @@
+{
+  "fecha_ejecucion": "2026-12-11T19:45:40.082Z",
+  "duracion_total_ms": 577.546,
+  "version_app": "15.14.0",
+  "total_pruebas": 47,
+  "total_pasadas": 47,
+  "total_fallidas": 0,
+  "pruebas": [
+    {
+      "nombre": "RUT válido 11.111.111-1 aceptado",
+      "resultado": "PASS",
+      "duracion_ms": 0.802,
+      "timestamp": "2026-12-11T19:45:40.102Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "RUT válido 12.345.678-5 aceptado",
+      "resultado": "PASS",
+      "duracion_ms": 0.315,
+      "timestamp": "2026-12-11T19:45:40.102Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "RUT con DV incorrecto rechazado",
+      "resultado": "PASS",
+      "duracion_ms": 0.051,
+      "timestamp": "2026-12-11T19:45:40.103Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Cadena no numérica rechazada",
+      "resultado": "PASS",
+      "duracion_ms": 0.016,
+      "timestamp": "2026-12-11T19:45:40.103Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla USUARIO existe en la base de datos con 5 registros",
+      "resultado": "PASS",
+      "duracion_ms": 1.104,
+      "timestamp": "2026-12-11T19:45:40.104Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla ROL existe en la base de datos con 3 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.416,
+      "timestamp": "2026-12-11T19:45:40.105Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla RECETA existe en la base de datos con 5 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.306,
+      "timestamp": "2026-12-11T19:45:40.105Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla TURNO existe en la base de datos con 3 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.302,
+      "timestamp": "2026-12-11T19:45:40.106Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla LOTE existe en la base de datos con 125 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.339,
+      "timestamp": "2026-12-11T19:45:40.106Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla BATCH existe en la base de datos con 500 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.416,
+      "timestamp": "2026-12-11T19:45:40.107Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla INSPECCION existe en la base de datos con 5000 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.322,
+      "timestamp": "2026-12-11T19:45:40.107Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla OBSERVACION existe en la base de datos con 500 registros",
+      "resultado": "PASS",
+      "duracion_ms": 0.548,
+      "timestamp": "2026-12-11T19:45:40.108Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Base poblada con al menos 2.000 inspecciones (total: 5000)",
+      "resultado": "PASS",
+      "duracion_ms": 0.454,
+      "timestamp": "2026-12-11T19:45:40.108Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Existen inspecciones con estado \"aprobado\"",
+      "resultado": "PASS",
+      "duracion_ms": 4.648,
+      "timestamp": "2026-12-11T19:45:40.113Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Existen inspecciones con estado \"rechazado\"",
+      "resultado": "PASS",
+      "duracion_ms": 0.003,
+      "timestamp": "2026-12-11T19:45:40.113Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Existen inspecciones con estado \"sin receta\"",
+      "resultado": "PASS",
+      "duracion_ms": 0.002,
+      "timestamp": "2026-12-11T19:45:40.113Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Contraseña admin123 verifica correctamente con bcrypt hash",
+      "resultado": "PASS",
+      "duracion_ms": 108.114,
+      "timestamp": "2026-12-11T19:45:40.222Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "JWT decodificado contiene rol embebido",
+      "resultado": "PASS",
+      "duracion_ms": 4.269,
+      "timestamp": "2026-12-11T19:45:40.226Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Regla min < max valida correctamente",
+      "resultado": "PASS",
+      "duracion_ms": 0.146,
+      "timestamp": "2026-12-11T19:45:40.226Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Observaciones registradas en base (total: 500)",
+      "resultado": "PASS",
+      "duracion_ms": 0.563,
+      "timestamp": "2026-12-11T19:45:40.227Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Último resultado devuelve ID #5000 correspondiente a MAX(id_inspeccion) #5000 (no ID obsoleto)",
+      "resultado": "PASS",
+      "duracion_ms": 0.775,
+      "timestamp": "2026-12-11T19:45:40.228Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "El endpoint no está estancado en la inspección #1967",
+      "resultado": "PASS",
+      "duracion_ms": 0.002,
+      "timestamp": "2026-12-11T19:45:40.228Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Columna reset_token existe en tabla USUARIO",
+      "resultado": "PASS",
+      "duracion_ms": 0.681,
+      "timestamp": "2026-12-11T19:45:40.229Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Columna reset_token_expira existe en tabla USUARIO",
+      "resultado": "PASS",
+      "duracion_ms": 0.014,
+      "timestamp": "2026-12-11T19:45:40.229Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Token criptográfico guardado correctamente en LibSQL/SQLite",
+      "resultado": "PASS",
+      "duracion_ms": 8.474,
+      "timestamp": "2026-12-11T19:45:40.238Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Nueva contraseña autentica correctamente con Bcrypt",
+      "resultado": "PASS",
+      "duracion_ms": 217.545,
+      "timestamp": "2026-12-11T19:45:40.455Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Token de recuperación limpiado y revocado en base de datos tras su uso",
+      "resultado": "PASS",
+      "duracion_ms": 0.003,
+      "timestamp": "2026-12-11T19:45:40.456Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Contraseña demo original restaurada exitosamente para preservar pruebas subsiguientes",
+      "resultado": "PASS",
+      "duracion_ms": 113.414,
+      "timestamp": "2026-12-11T19:45:40.569Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Existen usuarios en la tabla USUARIO",
+      "resultado": "PASS",
+      "duracion_ms": 1.296,
+      "timestamp": "2026-12-11T19:45:40.571Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Todos los registros de USUARIO tienen password_hash sustituido por \"[OCULTO POR SEGURIDAD]\"",
+      "resultado": "PASS",
+      "duracion_ms": 0.06,
+      "timestamp": "2026-12-11T19:45:40.571Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Ningún hash real de bcrypt es expuesto en la salida de vista previa",
+      "resultado": "PASS",
+      "duracion_ms": 0.078,
+      "timestamp": "2026-12-11T19:45:40.571Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla RECETA mantiene sus datos y columnas intactas",
+      "resultado": "PASS",
+      "duracion_ms": 0.741,
+      "timestamp": "2026-12-11T19:45:40.572Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Columna estado existe en la tabla OBSERVACION",
+      "resultado": "PASS",
+      "duracion_ms": 0.631,
+      "timestamp": "2026-12-11T19:45:40.573Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "run() retorna lastInsertRowid numérico válido (503)",
+      "resultado": "PASS",
+      "duracion_ms": 8.439,
+      "timestamp": "2026-12-11T19:45:40.582Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Nueva observación se registra con estado por defecto \"pendiente\"",
+      "resultado": "PASS",
+      "duracion_ms": 0.572,
+      "timestamp": "2026-12-11T19:45:40.582Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Estado de observación se actualiza correctamente a \"aprobada\"",
+      "resultado": "PASS",
+      "duracion_ms": 9.928,
+      "timestamp": "2026-12-11T19:45:40.592Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Estado de observación se actualiza correctamente a \"rechazada\"",
+      "resultado": "PASS",
+      "duracion_ms": 10.897,
+      "timestamp": "2026-12-11T19:45:40.604Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Consulta por inspección #5000 devuelve las observaciones asociadas con su estado",
+      "resultado": "PASS",
+      "duracion_ms": 1.001,
+      "timestamp": "2026-12-11T19:45:40.605Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla AUDITORIA existe en la base de datos",
+      "resultado": "PASS",
+      "duracion_ms": 11.655,
+      "timestamp": "2026-12-11T19:45:40.617Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Tabla AUDITORIA posee todas las columnas requeridas (id, usuario_id, accion, tabla_afectada, registro_id, detalles, fecha_hora)",
+      "resultado": "PASS",
+      "duracion_ms": 2.346,
+      "timestamp": "2026-12-11T19:45:40.619Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "registrarAuditoria persiste registro en AUDITORIA",
+      "resultado": "PASS",
+      "duracion_ms": 12.791,
+      "timestamp": "2026-12-11T19:45:40.632Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Campos de auditoría coinciden exactamente con la operación",
+      "resultado": "PASS",
+      "duracion_ms": 0.007,
+      "timestamp": "2026-12-11T19:45:40.632Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "JOIN entre AUDITORIA y USUARIO resuelve el nombre del usuario",
+      "resultado": "PASS",
+      "duracion_ms": 0.005,
+      "timestamp": "2026-12-11T19:45:40.632Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Columna id_usuario existe en la tabla LOTE",
+      "resultado": "PASS",
+      "duracion_ms": 13.361,
+      "timestamp": "2026-12-11T19:45:40.646Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Lotes poseen operador asignado (total con id_usuario: 125)",
+      "resultado": "PASS",
+      "duracion_ms": 0.353,
+      "timestamp": "2026-12-11T19:45:40.646Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Consulta comparativa devuelve los 3 operadores del sistema (encontrados: 3)",
+      "resultado": "PASS",
+      "duracion_ms": 12.806,
+      "timestamp": "2026-12-11T19:45:40.659Z",
+      "ambiente": "development"
+    },
+    {
+      "nombre": "Total de inspecciones agrupadas por operador cubre el histórico (5000)",
+      "resultado": "PASS",
+      "duracion_ms": 0.098,
+      "timestamp": "2026-12-11T19:45:40.660Z",
+      "ambiente": "development"
+    }
+  ]
+}

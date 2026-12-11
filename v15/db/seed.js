@@ -52,7 +52,7 @@ export async function seedDatabase(force = false) {
     VALUES (?, ?, ?, ?, ?, ?, 1, 0);
   `;
   await batch([
-    { sql: insertUserSql, args: [1, 1, 'admin', '11.111.111-1', 'Mancilla', hashAdmin] },
+    { sql: insertUserSql, args: [1, 1, 'admin', '11.111.111-1', 'Castro', hashAdmin] },
     { sql: insertUserSql, args: [2, 2, 'supervisor', '12.222.222-2', 'Castro', hashSuper] },
     { sql: insertUserSql, args: [3, 3, 'operador1', '13.333.333-3', 'Soto', hashOper] },
     { sql: insertUserSql, args: [4, 3, 'operador2', '14.444.444-4', 'Vargas', hashOper] },

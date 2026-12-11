@@ -15,7 +15,7 @@ El **Sistema Web de Monitoreo y Trazabilidad del Trefilado** es una plataforma i
 
 ### Objetivos Clave:
 1. **Monitoreo en Línea (Vista Operador):** Visualización instantánea con auto-refresh de la última inspección emitida por sensores de hilera.
-2. **Trazabilidad Histórica (Vista Supervisor):** Filtros combinables sobre más de 2.000 inspecciones con capacidad de anexar observaciones técnicas inmutables.
+2. **Trazabilidad Histórica (Vista Supervisor):** Filtros combinables sobre más de 5.000 inspecciones con capacidad de anexar observaciones técnicas inmutables.
 3. **Analítica Avanzada (Dashboard BI):** Slicers interactivos, cross-filtering automático, bandas de tolerancia, histograma de dispersión y drill-down temporal.
 4. **Gobierno y Control (Vista Administrador):** Control de usuarios con RBAC estricto, gestión de recetas versionadas por vigencia y **Explorador de Base de Datos Turso Cloud embebido en la web** para auditoría directa del motor relacional.
 
@@ -32,8 +32,23 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 - **`v11` (Auditoría y Exportación):** Implementación de la tabla AUDITORIA (9na tabla) para registrar acciones CRUD. Se agregó exportación a CSV (compatible con Excel mediante BOM UTF-8) exclusiva para el Administrador.
 - **`v12` (Control de Acceso Avanzado):** Implementación de `AccessDeniedView.jsx` (pantalla completa de Error 403 para rutas protegidas) y `ForbiddenToast.jsx` (notificación flotante para APIs bloqueadas). Interceptor global `apiFetch` en React.
 - **`v13` (Corrección de conexión en producción):** Se corrigió el error "Unexpected token" en la vista de recuperación de contraseña al consumir la API en Render. Se centralizaron las llamadas fetch en `src/services/api.js` usando `VITE_BACKEND_URL`.
-- **`v14` (Migración a Turso / LibSQL):** Se migró la capa de datos de SQLite local a Turso (base de datos LibSQL en la nube). Se agregó el script `reset-turso-db.js` para DROP/CREATE/SEED. Se deshabilitó el seed automático en producción. **Esta es la versión desplegada en la nube para la ES3.**
+- **`v14` (Migración a Turso / LibSQL):** Se migró la capa de datos de SQLite local a Turso (base de datos LibSQL en la nube). Se agregó el script `reset-turso-db.js` para DROP/CREATE/SEED. Se deshabilitó el seed automático en producción.
 - **`v14.1` (UX de confirmación):** Se agregó el componente `ConfirmModal.jsx` para prevenir acciones destructivas accidentales (deshabilitar usuarios, cerrar vigencia de recetas).
+- **`v15` (Dashboard y Analítica Avanzada):** Dashboard comparativo de operadores, KPIs interactivos en Histórico y Observaciones, sistema de alertas con sonido.
+- **`v15.1` (Eliminación de Acceso Rápido):** Se eliminaron los botones de inicio de sesión de 1 clic por motivos de seguridad.
+- **`v15.2` (Gráfico Comparativo de Operadores):** Nuevo gráfico de barras agrupadas con selector de métricas.
+- **`v15.3` (KPIs en Histórico y Observaciones):** Paneles de KPIs interactivos con filtros y búsqueda.
+- **`v15.4` (Sistema de Alertas):** Campana de notificaciones con sonido para rechazos en el último lote.
+- **`v15.5` (Escalabilidad de Datos):** Semilla escalada de 2.000 a 5.000 inspecciones.
+- **`v15.6` (Importación CSV):** Módulo de importación masiva de inspecciones desde plantillas CSV con validación.
+- **`v15.7` (Integración Continua):** Pipeline de CI/CD con GitHub Actions (6 etapas).
+- **`v15.8` (Hardening de Seguridad):** Rate limiting y política de contraseñas robusta.
+- **`v15.9` (Mejoras del Cliente):** Desbloqueo rápido por Supervisor, parametrización de seguridad en Admin, alertas de bloqueo de cuenta, versión y autoría en el footer.
+- **`v15.10` (Códigos Semánticos):** Códigos de lote y batch con formato semántico (fecha, turno, secuencia).
+- **`v15.11` (CAPTCHA):** CAPTCHA SVG en el formulario de login.
+- **`v15.12` (Visualización Dual):** Panel con imagen simulada de cámara de alta velocidad + gráfico + datos en la Vista del Operador.
+- **`v15.13` (Cobertura y Paginación):** Métricas de cobertura con `c8` y paginación server-side en el histórico.
+- **`v15.14` (Metadatos de Pruebas):** Generación automática de `test-report.json` con metadatos de las 47 pruebas. **Esta es la versión final desplegada en la nube para la ES4.**
 
 ---
 
@@ -47,6 +62,10 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 | **Autenticación** | **JWT + bcryptjs** | Arquitectura stateless (sin estado en servidor). Token con rol embebido en payload (`Operador`, `Supervisor`, `Administrador`) y protección contra fuerza bruta con bloqueo automático tras 3 intentos fallidos. |
 | **Dashboard** | **Recharts** | Biblioteca declarativa de visualización reactiva con soporte nativo de cross-filtering, tooltips enriquecidos, bandas de tolerancia y selector de zoom interactivo (*Brush*). |
 | **Simulador de Planta**| **API REST con Token de Servicio** | Permite a sistemas automatizados y cURL/k6 registrar telemetría vía cabecera `x-service-token: AZA-TREFILADO-SERVICE-TOKEN-2026` sin depender de sesiones de usuario. |
+| **Cobertura de Código** | **`c8`** | Métricas de cobertura nativas de V8 sobre la suite de pruebas: 75.7% de líneas y 80% de funciones. |
+| **CI/CD** | **GitHub Actions** | Pipeline de integración continua de 6 etapas, todas en verde. |
+| **Seguridad Avanzada** | **CAPTCHA SVG, Rate Limiting, parametrización dinámica** | Capas adicionales de defensa en el login y umbrales de seguridad configurables desde el panel de Administración (ver Sección 15). |
+| **Metadatos de Pruebas** | **`test-report.json`** | Reporte generado automáticamente con los metadatos de los 47 casos de prueba. |
 
 ---
 
@@ -73,8 +92,8 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 1. **`ROL`**: Catálogo de perfiles del sistema (`Administrador`, `Supervisor`, `Operador`). Tabla relacional separada (no enum).
 2. **`USUARIO`**: Credenciales de login (`nombre_usuario` UNIQUE), validación de `rut` chileno con algoritmo Módulo 11 en JavaScript, `apellido`, `password_hash` (bcrypt), `habilitado` (DEFAULT 1) e `intentos_fallidos` (bloqueo tras 3).
 3. **`TURNO`**: Turnos de operación de planta (`Mañana` 08:00-16:00, `Tarde` 16:00-00:00, `Noche` 00:00-08:00). **Sin relación con USUARIO** por decisión explícita de diseño de planta.
-4. **`LOTE`**: Lotes de alambrón producidos (`correlativo`, `fecha_creacion`, FK `id_turno`).
-5. **`BATCH`**: Sub-lotes por bobina de trefilado (exactamente 4 batches por lote, FK `id_lote`).
+4. **`LOTE`**: Lotes de alambrón producidos (`correlativo`, `fecha_creacion`, FK `id_turno`). Desde la v15.10 usa **códigos semánticos** con formato `LOT-YYYYMMDD-Turno-Secuencial`.
+5. **`BATCH`**: Sub-lotes por bobina de trefilado (exactamente 4 batches por lote, FK `id_lote`). Desde la v15.10 sus códigos también son **semánticos** (fecha, turno y secuencia), coherentes con el código del LOTE al que pertenecen.
 6. **`RECETA`**: Parámetros de tolerancia (`limite_minimo`, `limite_maximo`), `vigente_desde`, `vigente_hasta`. Restricción `CHECK (limite_minimo < limite_maximo)`. Versionado temporal inmutable.
 7. **`INSPECCION`**: Medición de ángulo (`angulo` REAL), `estado` (`aprobado`, `rechazado`, `sin receta`). **Campo calculado y almacenado en inserción, inmutable (sin UPDATE ni DELETE)**.
 8. **`OBSERVACION`**: Bitácora técnica anexable (`texto`, `fecha_hora`, FK `id_inspeccion`, FK `id_usuario`, `estado` TEXT DEFAULT `'pendiente'` CHECK IN (`'pendiente'`, `'aprobada'`, `'rechazada'`)). **Append-only (solo se agregan, nunca se modifican ni eliminan)**. El campo `estado` permite el flujo de validación por parte del Supervisor.
@@ -85,6 +104,7 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 - `idx_inspeccion_receta`: Índice sobre `id_receta` en `INSPECCION`.
 - `idx_lote_turno`: Índice sobre `id_turno` en `LOTE`.
 - `idx_inspeccion_fecha_hora`: Índice descendente para consulta O(1) de último resultado.
+- `idx_lote_usuario`: Índice de soporte para el gráfico comparativo de operadores (v15.2).
 
 ---
 
@@ -101,9 +121,14 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 | **CU7** | Gestionar Recetas | CRUD con validación `mínimo < máximo`, versionado temporal (`vigente_hasta = now`). |
 | **CU8** | Gestionar Usuarios | CRUD con validación de RUT chileno en JS, roles únicos y toggle de habilitación/desbloqueo. |
 | **CU9** | Auditoría de Acciones | Registro automático en tabla AUDITORIA y exportación a CSV con BOM UTF-8 | Admin |
+| **CU11** | Sistema de Alertas | Campana de notificaciones con sonido ante rechazos en el último lote. |
+| **CU12** | Importación Masiva CSV | Carga masiva de inspecciones desde plantillas CSV con validación previa de filas. |
+| **CU13** | Desbloqueo por Supervisor | Desbloqueo rápido de cuentas bloqueadas por intentos fallidos, con alertas de bloqueo. |
+| **CU14** | Parametrización de Seguridad | Configuración dinámica de parámetros de seguridad desde el panel de Administración. |
+| **CU15** | Protección con CAPTCHA | CAPTCHA SVG en el formulario de login. |
 | **RNF01** | Autenticación JWT + Bcrypt | Tokens firmados con rol embebido en payload; contraseñas con salt round 10. |
 | **RNF02** | Disponibilidad Remota PaaS | Despliegue en contenedor PaaS con puerto 3000 y persistencia en Turso Cloud. |
-| **RNF03** | Tiempo de Respuesta &lt; 3s | Consultas sobre 2.000 inspecciones optimizadas mediante índices compuestos. |
+| **RNF03** | Tiempo de Respuesta &lt; 3s | Consultas sobre 5.000 inspecciones optimizadas mediante índices compuestos. |
 | **RNF04** | Actualización Automática | Polling configurable en Vista Operador con contador visual de intervalo. |
 | **RNF05** | Histórico Inmutable | No existen endpoints ni sentencias SQL para UPDATE o DELETE en tabla INSPECCION. |
 | **RNF06** | Observaciones Append-Only | Inserciones estrictas sin capacidad de modificación posterior. |
@@ -115,15 +140,13 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 
 El sistema incluye 5 usuarios de prueba cargados por el seed (el seed automático está deshabilitado en producción):
 
-| Usuario | Contraseña | Rol | RUT | Acceso Rápido |
-|---|---|---|---|---|
-| **`admin`** | `admin123` | **Administrador** | `11.111.111-1` | 1 Clic en pantalla de Login |
-| **`supervisor`** | `super123` | **Supervisor** | `12.222.222-2` | 1 Clic en pantalla de Login |
-| **`operador1`** | `oper123` | **Operador** | `13.333.333-3` | 1 Clic en pantalla de Login |
-| **`operador2`** | `oper123` | **Operador** | `14.444.444-4` | Formulario |
-| **`operador3`** | `oper123` | **Operador** | `15.555.555-5` | Formulario |
-
-> **Nota:** La pantalla de inicio de sesión dispone de tres botones de **Acceso Rápido de Evaluación** que inician sesión con un solo clic para comodidad del evaluador.
+| Usuario | Contraseña | Rol | RUT |
+|---|---|---|---|
+| **`admin`** | `admin123` | **Administrador** | `11.111.111-1` |
+| **`supervisor`** | `super123` | **Supervisor** | `12.222.222-2` |
+| **`operador1`** | `oper123` | **Operador** | `13.333.333-3` |
+| **`operador2`** | `oper123` | **Operador** | `14.444.444-4` |
+| **`operador3`** | `oper123` | **Operador** | `15.555.555-5` |
 
 ---
 
@@ -136,7 +159,7 @@ Al no requerir compilación TypeScript previa, la ejecución se realiza con **No
    npm install
    ```
 
-2. **Ejecutar el Seed de 2.000 inspecciones (JavaScript):**
+2. **Ejecutar el Seed de 5.000 inspecciones (JavaScript):**
    ```bash
    node db/seed.js
    # o vía script:
@@ -159,7 +182,12 @@ Al no requerir compilación TypeScript previa, la ejecución se realiza con **No
    npm test
    ```
 
-5. **Construir y Desplegar para Producción:**
+5. **Generar el Reporte de Cobertura (c8):**
+   ```bash
+   npm run test:coverage
+   ```
+
+6. **Construir y Desplegar para Producción:**
    ```bash
    npm run build
    npm start
@@ -208,7 +236,7 @@ En estricta conformidad con el informe aprobado de Lancelot Castro:
    
 4. **Tecnologías y alternativas descartadas (Análisis Comparativo):**
 En conformidad con las buenas prácticas de ingeniería y la rúbrica de evaluación, se evaluaron las siguientes alternativas antes de la selección final:
-   - **PostgreSQL (descartado):** Si bien es un motor robusto para alta concurrencia, se descartó por estar sobredimensionado para un volumen académico de 2.000 registros. Turso Cloud mantiene la compatibilidad con SQLite y ofrece persistencia remota como servicio gestionado.
+   - **PostgreSQL (descartado):** Si bien es un motor robusto para alta concurrencia, se descartó por estar sobredimensionado para un volumen académico de 5.000 registros. Turso Cloud mantiene la compatibilidad con SQLite y ofrece persistencia remota como servicio gestionado.
    - **TypeScript (descartado):** Aunque aporta tipado estático, se descartó para mantener la consistencia estricta con el stack declarado en el informe (JavaScript nativo), reducir la curva de aprendizaje del equipo y agilizar los ciclos de despliegue eliminando la necesidad de transpiladores y configuraciones de `tsconfig`.
    - **Power BI / Tableau (descartado):** Se evaluaron herramientas de BI externas, pero se descartaron debido al alto costo de licenciamiento y la dificultad de integración embebida en un entorno web SPA. Recharts permitió construir un dashboard interactivo (con cross-filtering y drill-down) de forma nativa en React, sin dependencias externas ni iframes pesados.
 
@@ -322,7 +350,7 @@ A partir de la v10, el módulo de observaciones implementa un flujo de validaci�
 
 ## 14. Suite de Pruebas Automatizadas
 
-El proyecto cuenta con **43 pruebas automatizadas** ejecutadas sobre Node.js puro (sin frameworks externos), que cubren los módulos de autenticación, inspecciones, observaciones, recetas, usuarios, auditoría y el manejo de errores HTTP 403:
+El proyecto cuenta con **47 pruebas automatizadas** ejecutadas sobre Node.js puro (sin frameworks externos), que cubren los módulos de autenticación, inspecciones, observaciones, recetas, usuarios, auditoría y el manejo de errores HTTP 403:
 
 ```bash
 npm test
@@ -330,6 +358,37 @@ npm test
 ```
 
 Las pruebas validan de extremo a extremo los flujos críticos del sistema: autenticación con JWT, bloqueo por intentos fallidos, registro y consulta de inspecciones, flujo de observaciones pendientes/aprobadas/rechazadas, control RBAC en cada endpoint protegido, registro en la tabla AUDITORIA ante operaciones CRUD y el retorno correcto de HTTP 403 para accesos no autorizados.
+
+Al finalizar la ejecución se genera automáticamente el archivo `test-report.json`, que contiene los metadatos individuales de cada una de las 47 pruebas.
+
+---
+
+## 15. Seguridad Avanzada (v15.8 - v15.11)
+
+Entre la v15.8 y la v15.11 se incorporaron capas adicionales de defensa sobre el flujo de autenticación:
+
+1. **Rate Limiting:** Máximo de 5 intentos por IP cada 15 minutos sobre el login.
+2. **Política de Contraseñas Robusta:** Mínimo de 8 caracteres, al menos una mayúscula y un número.
+3. **CAPTCHA SVG:** Desafío visual en el formulario de login (v15.11).
+4. **Parametrización Dinámica de Seguridad:** Los parámetros de seguridad se configuran desde el panel de Administración, sin modificar código (v15.9).
+5. **Desbloqueo Rápido por Supervisor:** El rol `Supervisor` puede desbloquear cuentas bloqueadas por intentos fallidos, con alertas de bloqueo de cuenta (v15.9).
+
+---
+
+## 16. Visualización Dual (v15.12)
+
+La Vista del Operador incorpora un panel de visualización dual que combina en una sola pantalla:
+- **Imagen simulada de la cámara de alta velocidad** (1.660 fps) que captura el trefilado.
+- **Gráfico del ángulo** de la inspección.
+- **Datos de producción** asociados a la medición.
+
+---
+
+## 17. Paginación Server-Side (v15.13)
+
+El histórico de inspecciones pagina en el servidor para mantener los tiempos de respuesta con el volumen de 5.000 inspecciones:
+- **Endpoint:** `GET /api/inspecciones?page=1&limit=20`.
+- **Selector de registros por página** en el Histórico: 10, 20, 50 o 100.
 
 ---
 
