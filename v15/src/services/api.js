@@ -168,9 +168,10 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  cerrarVigenciaReceta: (id) =>
+  cerrarVigenciaReceta: (id, motivo = '') =>
     request(`/recetas/${id}/cerrar-vigencia`, {
       method: 'PUT',
+      body: JSON.stringify({ motivo }),
     }),
 
   // Usuarios
@@ -190,9 +191,10 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  toggleUsuarioEstado: (id) =>
+  toggleUsuarioEstado: (id, motivo = '') =>
     request(`/usuarios/${id}/toggle-estado`, {
       method: 'PUT',
+      body: JSON.stringify({ motivo }),
     }),
 
   // Dashboard

@@ -70,11 +70,11 @@ export function AdminUsuariosView() {
     }
   };
 
-  const ejecutarToggleEstado = async (id) => {
+  const ejecutarToggleEstado = async (id, motivo = '') => {
     setActionError(null);
     setTogglingState(true);
     try {
-      await api.toggleUsuarioEstado(id);
+      await api.toggleUsuarioEstado(id, motivo);
       await loadUsuarios();
     } catch (err) {
       setActionError('Error al modificar estado: ' + (err.message || 'Error desconocido'));
@@ -92,9 +92,9 @@ export function AdminUsuariosView() {
     await ejecutarToggleEstado(usuario.id_usuario);
   };
 
-  const handleConfirmarDeshabilitar = async () => {
+  const handleConfirmarDeshabilitar = async (motivo = '') => {
     if (!userToDisable) return;
-    await ejecutarToggleEstado(userToDisable.id_usuario);
+    await ejecutarToggleEstado(userToDisable.id_usuario, motivo);
     setUserToDisable(null);
   };
 
@@ -448,6 +448,8 @@ export function AdminUsuariosView() {
         cancelLabel="Cancelar"
         variant="danger"
         loading={togglingState}
+        showMotivo
+        motivoPlaceholder="Ej. Cambio de turno, Despido, Falta grave..."
         onConfirm={handleConfirmarDeshabilitar}
         onCancel={() => setUserToDisable(null)}
       />

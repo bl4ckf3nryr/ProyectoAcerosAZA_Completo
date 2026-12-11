@@ -48,7 +48,8 @@ Este repositorio contiene el historial completo de la evolución del sistema, de
 - **`v15.11` (CAPTCHA):** CAPTCHA SVG en el formulario de login.
 - **`v15.12` (Visualización Dual):** Panel con imagen simulada de cámara de alta velocidad + gráfico + datos en la Vista del Operador.
 - **`v15.13` (Cobertura y Paginación):** Métricas de cobertura con `c8` y paginación server-side en el histórico.
-- **`v15.14` (Metadatos de Pruebas):** Generación automática de `test-report.json` con metadatos de las 47 pruebas. **Esta es la versión final desplegada en la nube para la ES4.**
+- **`v15.14` (Metadatos de Pruebas):** Generación automática de `test-report.json` con metadatos de las 47 pruebas.
+- **`v15.15` (Trazabilidad de Acciones Administrativas):** Se agregó un campo opcional de "motivo" en el modal de confirmación para registrar por qué se deshabilita un usuario o se cierra la vigencia de una receta. El motivo se guarda en el campo `detalles` de la tabla `AUDITORIA`. **Esta es la versión final desplegada en la nube para la ES4.**
 
 ---
 
@@ -97,7 +98,7 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 6. **`RECETA`**: Parámetros de tolerancia (`limite_minimo`, `limite_maximo`), `vigente_desde`, `vigente_hasta`. Restricción `CHECK (limite_minimo < limite_maximo)`. Versionado temporal inmutable.
 7. **`INSPECCION`**: Medición de ángulo (`angulo` REAL), `estado` (`aprobado`, `rechazado`, `sin receta`). **Campo calculado y almacenado en inserción, inmutable (sin UPDATE ni DELETE)**.
 8. **`OBSERVACION`**: Bitácora técnica anexable (`texto`, `fecha_hora`, FK `id_inspeccion`, FK `id_usuario`, `estado` TEXT DEFAULT `'pendiente'` CHECK IN (`'pendiente'`, `'aprobada'`, `'rechazada'`)). **Append-only (solo se agregan, nunca se modifican ni eliminan)**. El campo `estado` permite el flujo de validación por parte del Supervisor.
-9. **`AUDITORIA`**: Registro inmutable de acciones CRUD (`id`, `usuario_id`, `accion`, `tabla_afectada`, `registro_id`, `detalles`, `fecha_hora`). FK a `USUARIO`.
+9. **`AUDITORIA`**: Registro inmutable de acciones CRUD (`id`, `usuario_id`, `accion`, `tabla_afectada`, `registro_id`, `detalles`, `fecha_hora`). FK a `USUARIO`. Desde la v15.15, el campo `detalles` registra además el motivo de la acción administrativa (deshabilitación de usuarios y cierre de vigencia de recetas).
 
 ### Índices de Rendimiento Creados:
 - `idx_inspeccion_fecha_lote`: Índice compuesto `(fecha_hora, id_lote)` en `INSPECCION`.
@@ -126,6 +127,7 @@ El esquema relacional implementado en Turso Cloud cumple rigurosamente con la no
 | **CU13** | Desbloqueo por Supervisor | Desbloqueo rápido de cuentas bloqueadas por intentos fallidos, con alertas de bloqueo. |
 | **CU14** | Parametrización de Seguridad | Configuración dinámica de parámetros de seguridad desde el panel de Administración. |
 | **CU15** | Protección con CAPTCHA | CAPTCHA SVG en el formulario de login. |
+| **CU16** | Registro de Motivo en Auditoría | El Administrador documenta el motivo de deshabilitación, que se almacena en `AUDITORIA.detalles`. |
 | **RNF01** | Autenticación JWT + Bcrypt | Tokens firmados con rol embebido en payload; contraseñas con salt round 10. |
 | **RNF02** | Disponibilidad Remota PaaS | Despliegue en contenedor PaaS con puerto 3000 y persistencia en Turso Cloud. |
 | **RNF03** | Tiempo de Respuesta &lt; 3s | Consultas sobre 5.000 inspecciones optimizadas mediante índices compuestos. |
@@ -289,7 +291,7 @@ Para optimizar la experiencia de usuario y estructurar la gestión de planta con
   2. **Pestaña 2 — Gestión de Usuarios (`CU8`):** Control RBAC, validación de RUT chileno con algoritmo Módulo 11 en JavaScript, alta/edición de credenciales y desbloqueo tras bloqueo de 3 intentos fallidos.
   3. **Pestaña 3 — Explorador de Base de Datos (Turso Cloud):** Catálogo de las 9 tablas, visualizador de esquema con claves foráneas, paginación de filas y consola SQL segura (bloqueo estricto de comandos destructivos).
   4. **Botón 4 — Descargar Informe de Auditoría:** Exporta la bitácora de acciones del sistema en formato CSV.
-  5. **Botón 5 — Confirmación de Acciones Destructivas:** Se implementó un modal de confirmación (`ConfirmModal.jsx`) que se muestra antes de deshabilitar un usuario o cerrar la vigencia de una receta, previniendo errores humanos.
+  5. **Botón 5 — Confirmación de Acciones Destructivas:** Se implementó un modal de confirmación (`ConfirmModal.jsx`) que se muestra antes de deshabilitar un usuario o cerrar la vigencia de una receta, previniendo errores humanos. El modal incluye un campo de texto opcional para que el Administrador documente el motivo de la acción (ej. 'Cambio de turno', 'Receta obsoleta'). Este motivo se registra en la tabla `AUDITORIA` para garantizar la trazabilidad completa.
 
 ### Control de Acceso y Enrutamiento Protegido
 - **Redirección Post-Login:** Al iniciar sesión con credenciales de `Administrador`, el sistema redirige automáticamente al **Panel de Administración** (`/admin`).
@@ -389,6 +391,15 @@ La Vista del Operador incorpora un panel de visualización dual que combina en u
 El histórico de inspecciones pagina en el servidor para mantener los tiempos de respuesta con el volumen de 5.000 inspecciones:
 - **Endpoint:** `GET /api/inspecciones?page=1&limit=20`.
 - **Selector de registros por página** en el Histórico: 10, 20, 50 o 100.
+
+---
+
+## 18. Trazabilidad de Acciones Administrativas (v15.15)
+
+A partir de la v15.15, el sistema registra el motivo de la deshabilitación de usuarios y del cierre de vigencia de recetas en la tabla `AUDITORIA`:
+- **Captura del motivo:** El modal de confirmación (`ConfirmModal.jsx`) incluye un campo de texto opcional donde el Administrador documenta por qué ejecuta la acción.
+- **Persistencia:** El motivo se almacena en el campo `detalles` de la tabla `AUDITORIA`, junto con el usuario, la acción, la tabla afectada y el registro involucrado.
+- **Exportación:** El reporte CSV de auditoría incluye este motivo en la columna "Detalles".
 
 ---
 

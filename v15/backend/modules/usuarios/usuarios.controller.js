@@ -216,6 +216,12 @@ usuariosRouter.put('/:id', authenticateJWT, requireRole('Administrador'), async 
  */
 usuariosRouter.put('/:id/toggle-estado', authenticateJWT, requireRole('Administrador', 'Supervisor'), async (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'ID de usuario inválido' });
+    return;
+  }
+
+  const rawMotivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 300) : '';
 
   try {
     const usuario = await queryOne(`
@@ -238,12 +244,15 @@ usuariosRouter.put('/:id/toggle-estado', authenticateJWT, requireRole('Administr
     const nuevoEstado = usuario.habilitado === 1 ? 0 : 1;
     await run('UPDATE USUARIO SET habilitado = ?, intentos_fallidos = 0 WHERE id_usuario = ?;', [nuevoEstado, id]);
 
+    const detalleBase = `Usuario '${usuario.nombre_usuario}' ${nuevoEstado === 1 ? 'habilitado/desbloqueado' : 'deshabilitado'} por ${req.user?.rol || 'Sistema'}`;
+    const detallesAuditoria = rawMotivo ? `${detalleBase}. Motivo: ${rawMotivo}` : detalleBase;
+
     await registrarAuditoria(
       req.user?.id_usuario,
       nuevoEstado === 0 ? 'DESHABILITAR' : 'EDITAR',
       'USUARIO',
       id,
-      `Usuario "${usuario.nombre_usuario}" ${nuevoEstado === 1 ? 'habilitado/desbloqueado' : 'deshabilitado'} por ${req.user?.rol || 'Sistema'}`
+      detallesAuditoria
     );
 
     res.json({ 

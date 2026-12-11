@@ -117,10 +117,12 @@ recetasRouter.post('/', authenticateJWT, requireRole('Administrador'), async (re
  */
 recetasRouter.put('/:id/cerrar-vigencia', authenticateJWT, requireRole('Administrador'), async (req, res) => {
   const id = Number(req.params.id);
-  if (isNaN(id)) {
+  if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'ID de receta inválido' });
     return;
   }
+
+  const rawMotivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 300) : '';
 
   try {
     const receta = await queryOne('SELECT id_receta, nombre_receta FROM RECETA WHERE id_receta = ?;', [id]);
@@ -132,12 +134,15 @@ recetasRouter.put('/:id/cerrar-vigencia', authenticateJWT, requireRole('Administ
     const nowIso = new Date().toISOString();
     await run('UPDATE RECETA SET vigente_hasta = ? WHERE id_receta = ?;', [nowIso, id]);
 
+    const detalleBase = `Cierre de vigencia de receta '${receta.nombre_receta}' (${nowIso})`;
+    const detallesAuditoria = rawMotivo ? `${detalleBase}. Motivo: ${rawMotivo}` : detalleBase;
+
     await registrarAuditoria(
       req.user?.id_usuario,
       'DESHABILITAR',
       'RECETA',
       id,
-      `Cierre de vigencia de receta "${receta.nombre_receta}" (${nowIso})`
+      detallesAuditoria
     );
 
     res.json({

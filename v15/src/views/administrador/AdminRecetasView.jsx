@@ -91,13 +91,13 @@ export function AdminRecetasView() {
     setRecetaToClose({ id, nombre });
   };
 
-  const handleConfirmarCerrarVigencia = async () => {
+  const handleConfirmarCerrarVigencia = async (motivo = '') => {
     if (!recetaToClose) return;
     setActionError(null);
     setClosingVigencia(true);
 
     try {
-      await api.cerrarVigenciaReceta(recetaToClose.id);
+      await api.cerrarVigenciaReceta(recetaToClose.id, motivo);
       setRecetaToClose(null);
       await loadRecetas();
     } catch (err) {
@@ -370,6 +370,8 @@ export function AdminRecetasView() {
         cancelLabel="Cancelar"
         variant="danger"
         loading={closingVigencia}
+        showMotivo
+        motivoPlaceholder="Ej. Receta obsoleta, Cambio de especificación técnica..."
         onConfirm={handleConfirmarCerrarVigencia}
         onCancel={() => setRecetaToClose(null)}
       />

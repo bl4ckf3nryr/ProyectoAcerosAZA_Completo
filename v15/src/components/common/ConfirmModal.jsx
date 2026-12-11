@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
 export function ConfirmModal({
@@ -9,11 +9,19 @@ export function ConfirmModal({
   cancelLabel = 'Cancelar',
   variant = 'danger',
   loading = false,
+  showMotivo = false,
+  motivoLabel = 'Motivo de la acción (opcional)',
+  motivoPlaceholder = 'Ej. Cambio de turno, Despido, Falta grave, Receta obsoleta...',
   onConfirm,
   onCancel,
 }) {
+  const [motivo, setMotivo] = useState('');
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setMotivo('');
+      return;
+    }
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !loading) {
@@ -77,6 +85,30 @@ export function ConfirmModal({
             {message}
           </p>
 
+          {showMotivo && (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="confirm-modal-motivo"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                {motivoLabel}
+              </label>
+              <textarea
+                id="confirm-modal-motivo"
+                rows={3}
+                maxLength={300}
+                disabled={loading}
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder={motivoPlaceholder}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500/60 focus:border-orange-500 disabled:opacity-50 resize-none"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right">
+                {motivo.length}/300 caracteres
+              </p>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
@@ -89,7 +121,7 @@ export function ConfirmModal({
             <button
               type="button"
               disabled={loading}
-              onClick={onConfirm}
+              onClick={() => onConfirm?.(motivo.trim())}
               className={`px-4 py-2 rounded-xl text-white text-xs font-semibold shadow-md transition disabled:opacity-50 cursor-pointer ${
                 isDanger
                   ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/30'
