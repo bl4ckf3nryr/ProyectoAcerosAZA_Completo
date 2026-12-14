@@ -22,7 +22,7 @@ recetasRouter.get('/', authenticateJWT, async (req, res) => {
         r.vigente_desde,
         r.vigente_hasta,
         CASE 
-          WHEN r.vigente_hasta IS NULL OR datetime('now') <= datetime(r.vigente_hasta) THEN 1 
+          WHEN r.vigente_hasta IS NULL OR datetime(r.vigente_hasta) > datetime('now') THEN 1 
           ELSE 0 
         END AS es_vigente,
         (SELECT COUNT(*) FROM INSPECCION i WHERE i.id_receta = r.id_receta) AS total_inspecciones
@@ -30,7 +30,7 @@ recetasRouter.get('/', authenticateJWT, async (req, res) => {
     `;
 
     if (solo_vigentes === 'true') {
-      sql += ` WHERE r.vigente_hasta IS NULL OR datetime('now') <= datetime(r.vigente_hasta)`;
+      sql += ` WHERE r.vigente_hasta IS NULL OR datetime(r.vigente_hasta) > datetime('now')`;
     }
 
     sql += ` ORDER BY r.nombre_receta ASC, r.vigente_desde DESC;`;
@@ -76,7 +76,8 @@ recetasRouter.post('/', authenticateJWT, requireRole('Administrador'), async (re
     if (id_receta_anterior) {
       const anterior = await queryOne('SELECT id_receta FROM RECETA WHERE id_receta = ?;', [Number(id_receta_anterior)]);
       if (anterior) {
-        await run('UPDATE RECETA SET vigente_hasta = ? WHERE id_receta = ? AND vigente_hasta IS NULL;', [nowIso, anterior.id_receta]);
+        const closePrevIso = new Date(Date.now() - 1000).toISOString();
+        await run('UPDATE RECETA SET vigente_hasta = ? WHERE id_receta = ? AND vigente_hasta IS NULL;', [closePrevIso, anterior.id_receta]);
         console.log(`[RECETAS] Vigencia cerrada para versión anterior ID ${anterior.id_receta}`);
       }
     }
@@ -131,7 +132,7 @@ recetasRouter.put('/:id/cerrar-vigencia', authenticateJWT, requireRole('Administ
       return;
     }
 
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date(Date.now() - 1000).toISOString();
     await run('UPDATE RECETA SET vigente_hasta = ? WHERE id_receta = ?;', [nowIso, id]);
 
     const detalleBase = `Cierre de vigencia de receta '${receta.nombre_receta}' (${nowIso})`;

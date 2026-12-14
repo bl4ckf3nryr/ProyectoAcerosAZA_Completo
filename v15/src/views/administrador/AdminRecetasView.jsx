@@ -108,6 +108,11 @@ export function AdminRecetasView() {
     }
   };
 
+  const isRecetaVigente = (receta) =>
+    receta.vigente_hasta === null || new Date(receta.vigente_hasta) > new Date();
+
+  const recetasVisibles = soloVigentes ? recetas.filter(isRecetaVigente) : recetas;
+
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors">
@@ -179,14 +184,16 @@ export function AdminRecetasView() {
                     Cargando catálogo de recetas de trefilado...
                   </td>
                 </tr>
-              ) : recetas.length === 0 ? (
+              ) : recetasVisibles.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     No se encontraron recetas configuradas.
                   </td>
                 </tr>
               ) : (
-                recetas.map(r => (
+                recetasVisibles.map(r => {
+                  const vigente = isRecetaVigente(r);
+                  return (
                   <tr key={r.id_receta} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                     <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-300">
                       #{r.id_receta}
@@ -204,7 +211,7 @@ export function AdminRecetasView() {
                       {r.vigente_hasta ? new Date(r.vigente_hasta).toLocaleDateString('es-CL') : 'Indefinida (Activa)'}
                     </td>
                     <td className="py-3 px-4">
-                      {r.es_vigente === 1 ? (
+                      {vigente ? (
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 w-fit">
                           <CheckCircle2 size={13} />
                           <span>Vigente</span>
@@ -221,7 +228,7 @@ export function AdminRecetasView() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-2">
-                        {r.es_vigente === 1 ? (
+                        {vigente ? (
                           <>
                             <button
                               onClick={() => handleOpenNueva(r)}
@@ -239,17 +246,28 @@ export function AdminRecetasView() {
                             </button>
                           </>
                         ) : (
-                          <button
-                            onClick={() => handleOpenNueva(r)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-orange-600 dark:text-orange-400 border border-slate-300 dark:border-slate-700 text-[11px] font-medium cursor-pointer"
-                          >
-                            Reactivar en Nueva Versión
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleOpenNueva(r)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-orange-600 dark:text-orange-400 border border-slate-300 dark:border-slate-700 text-[11px] font-medium cursor-pointer"
+                            >
+                              Reactivar en Nueva Versión
+                            </button>
+                            <button
+                              type="button"
+                              disabled
+                              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/60 text-[11px] font-medium opacity-50 cursor-not-allowed"
+                              title="La vigencia de esta receta ya se encuentra cerrada"
+                            >
+                              Cerrar
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

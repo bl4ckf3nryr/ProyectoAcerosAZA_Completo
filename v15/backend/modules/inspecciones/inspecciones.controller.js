@@ -368,12 +368,26 @@ inspeccionesRouter.post('/', authenticateServiceOrUser, async (req, res) => {
     let estado = 'sin receta';
     let recetaAplicada = null;
 
-    if (id_receta !== undefined && id_receta !== null) {
+    if (id_receta !== undefined && id_receta !== null && id_receta !== 0) {
       recetaAplicada = await queryOne(`
         SELECT id_receta, nombre_receta, limite_minimo, limite_maximo, vigente_desde, vigente_hasta
         FROM RECETA 
-        WHERE id_receta = ?;
+        WHERE id_receta = ?
+          AND (vigente_hasta IS NULL OR datetime(vigente_hasta) > datetime('now'));
       `, [Number(id_receta)]);
+
+      if (!recetaAplicada) {
+        const recetaCerrada = await queryOne(
+          'SELECT id_receta, vigente_hasta FROM RECETA WHERE id_receta = ?;',
+          [Number(id_receta)]
+        );
+        if (recetaCerrada) {
+          res.status(400).json({
+            error: `La receta #${id_receta} cerró su vigencia (${recetaCerrada.vigente_hasta}) y no puede utilizarse en nuevas inspecciones.`,
+          });
+          return;
+        }
+      }
     }
 
     if (!recetaAplicada && id_receta !== null && id_receta !== 0) {
@@ -381,7 +395,7 @@ inspeccionesRouter.post('/', authenticateServiceOrUser, async (req, res) => {
         SELECT id_receta, nombre_receta, limite_minimo, limite_maximo, vigente_desde, vigente_hasta
         FROM RECETA
         WHERE datetime(?) >= datetime(vigente_desde)
-          AND (vigente_hasta IS NULL OR datetime(?) <= datetime(vigente_hasta))
+          AND (vigente_hasta IS NULL OR datetime(vigente_hasta) > datetime(?))
         ORDER BY id_receta DESC
         LIMIT 1;
       `, [fechaInspeccion, fechaInspeccion]);

@@ -88,7 +88,7 @@ simuladorRouter.post('/disparar', async (req, res) => {
 
     const batch = batches[Math.floor(Math.random() * batches.length)];
 
-    const recetas = await query('SELECT id_receta, nombre_receta, limite_minimo, limite_maximo FROM RECETA WHERE vigente_hasta IS NULL;');
+    const recetas = await query("SELECT id_receta, nombre_receta, limite_minimo, limite_maximo FROM RECETA WHERE vigente_hasta IS NULL OR datetime(vigente_hasta) > datetime('now');");
     const tipo = Math.random();
 
     let idReceta = null;
