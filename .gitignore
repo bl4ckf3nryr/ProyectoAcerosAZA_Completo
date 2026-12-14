@@ -35,3 +35,4 @@ Thumbs.db
 # Archivos temporales de Python
 *.pyc
 __pycache__/
+v15/db/trefilado.db

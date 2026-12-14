@@ -156,7 +156,7 @@ LIMIT 10;`,
         <div className="flex items-center gap-3 bg-slate-100 dark:bg-slate-950 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
           <HardDrive size={15} className="text-orange-500 dark:text-orange-400" />
           <div>
-            <span className="font-mono text-slate-900 dark:text-white font-bold">{dbInfo?.db_file || 'trefilado.db'}</span>
+            <span className="font-mono text-slate-900 dark:text-white font-bold">{dbInfo?.db_file || 'Turso Cloud (LibSQL)'}</span>
             <span className="text-slate-500 dark:text-slate-400 font-mono ml-2">
               ({dbInfo?.tables_count ?? 8} tablas • {dbInfo ? `${Math.round(dbInfo.approx_size_bytes / 1024)} KB` : '420 KB'})
             </span>
@@ -203,8 +203,8 @@ LIMIT 10;`,
           </div>
 
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 space-y-1">
-            <p>• Base de Datos Relacional</p>
-            <p>• Archivo: <span className="font-mono text-slate-700 dark:text-slate-400">/db/trefilado.db</span></p>
+            <p>• Base de Datos: <span className="font-mono text-slate-700 dark:text-slate-300 font-semibold">Turso Cloud (LibSQL)</span></p>
+            <p>• Conexión: <span className="font-mono text-slate-700 dark:text-slate-400">@libsql/client vía variables de entorno</span></p>
             <p>• Claves foráneas: <span className="text-emerald-600 dark:text-emerald-400 font-bold">PRAGMA foreign_keys = ON</span></p>
           </div>
         </div>
@@ -441,7 +441,7 @@ LIMIT 10;`,
                     <span>Consola Interactiva SQL (Solo Lectura)</span>
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Ejecute sentencias <code className="text-orange-600 dark:text-orange-400 font-mono">SELECT</code> de auditoría sobre <code className="text-slate-900 dark:text-white font-mono">trefilado.db</code>.
+                    Ejecute sentencias <code className="text-orange-600 dark:text-orange-400 font-mono">SELECT</code> de auditoría sobre <code className="text-slate-900 dark:text-white font-mono">{dbInfo?.db_file || 'Turso Cloud (LibSQL)'}</code>.
                   </p>
                 </div>
 
