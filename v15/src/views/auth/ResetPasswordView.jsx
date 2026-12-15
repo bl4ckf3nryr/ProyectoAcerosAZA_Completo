@@ -205,7 +205,7 @@ export function ResetPasswordView({ token: propToken, onReturnToLogin }) {
                   <span>Estado de la Cuenta Actualizado:</span>
                 </div>
                 <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc list-inside text-[11px]">
-                  <li>Nuevo hash cifrado con Bcrypt en SQLite (<code className="text-orange-600 dark:text-orange-300 font-mono">trefilado.db</code>).</li>
+                  <li>Nuevo hash cifrado con Bcrypt en <code className="text-orange-600 dark:text-orange-300 font-mono">Turso Cloud (LibSQL)</code>.</li>
                   <li>Token de recuperación revocado y limpiado en base de datos.</li>
                   <li>Contador de intentos fallidos restablecido a 0.</li>
                   <li>Cuenta habilitada y lista para operar.</li>

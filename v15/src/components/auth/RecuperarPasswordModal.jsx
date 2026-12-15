@@ -224,7 +224,7 @@ export function RecuperarPasswordModal({ isOpen, onClose, onNavigateToReset }) {
 
                     <div>
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
-                        Token Criptográfico (BD SQLite):
+                        Token Criptográfico — Turso Cloud (LibSQL):
                       </span>
                       <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-orange-600 dark:text-orange-300 break-all select-all">
                         {recoveryData.token}

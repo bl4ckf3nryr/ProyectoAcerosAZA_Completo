@@ -6,7 +6,7 @@ export function Footer({ compact = false }) {
     return (
       <footer className="px-8 py-3.5 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 text-center transition-colors">
         <p className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">
-          v15.10 — Desarrollado por Lancelot Castro
+          v15.15 — Desarrollado por Lancelot Castro
         </p>
         <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
           Aceros AZA S.A. / INACAP — Sistema de Monitoreo y Trazabilidad del Trefilado
