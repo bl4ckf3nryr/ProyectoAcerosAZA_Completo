@@ -1,43 +1,40 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { api, setAuthToken, getAuthToken } from '../services/api.js';
+import { api } from '../services/api.js';
 
 const AuthContext = createContext(undefined);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setTokenState] = useState(getAuthToken());
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function verifyExistingAuth() {
-      const storedToken = getAuthToken();
-      if (!storedToken) {
-        setLoading(false);
-        return;
-      }
+    let active = true;
 
+    async function verifyExistingAuth() {
       try {
         const res = await api.getMe();
-        if (res.usuario) {
-          setUser(res.usuario);
-        } else {
-          logout();
+        if (active) {
+          setUser(res.usuario || null);
         }
-      } catch (err) {
-        console.warn('[AUTH] Sesión expirada o token inválido:', err);
-        logout();
+      } catch {
+        if (active) {
+          setUser(null);
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
     verifyExistingAuth();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (nombre_usuario, password, captchaId, captchaRespuesta) => {
     const res = await api.login({ nombre_usuario, password, captchaId, captchaRespuesta });
-    setAuthToken(res.token);
-    setTokenState(res.token);
     setUser(res.usuario);
   };
 
@@ -53,17 +50,21 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const logout = () => {
-    setAuthToken(null);
-    setTokenState(null);
-    setUser(null);
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
-      window.history.replaceState({}, '', '/');
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch (err) {
+      console.warn('[AUTH] Error al cerrar sesión en el servidor:', err?.message || err);
+    } finally {
+      setUser(null);
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+        window.history.replaceState({}, '', '/');
+      }
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, quickLogin, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, quickLogin, logout }}>
       {children}
     </AuthContext.Provider>
   );

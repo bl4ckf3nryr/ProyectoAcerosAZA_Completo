@@ -13,9 +13,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
-import { JWT_SECRET } from '../backend/shared/middlewares/auth.middleware.js';
+import cookieParser from 'cookie-parser';
+import svgCaptcha from 'svg-captcha';
+import { JWT_SECRET, hashToken } from '../backend/shared/middlewares/auth.middleware.js';
 import { validarRutChileno } from '../backend/utils/rutValidator.js';
 import { registrarAuditoria } from '../backend/shared/helpers/auditoriaHelper.js';
+import { authRouter } from '../backend/modules/auth/auth.controller.js';
 import { usuariosRouter } from '../backend/modules/usuarios/usuarios.controller.js';
 import { recetasRouter } from '../backend/modules/recetas/recetas.controller.js';
 
@@ -402,6 +405,155 @@ async function runTests() {
       await run('DELETE FROM USUARIO WHERE id_usuario = ?;', [tempUserId]);
     }
     await new Promise((resolve) => testServer.close(resolve));
+  }
+
+  // 15. JWT en cookies HttpOnly + revocación individual en TOKEN_REVOCADO (v16 - Bloque 3)
+  console.log('\n[15. Autenticación con Cookies HttpOnly y Revocación de Tokens (v16)]');
+  const revTableRes = await queryOne(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='TOKEN_REVOCADO';"
+  );
+  assert(Boolean(revTableRes?.name === 'TOKEN_REVOCADO'), 'Tabla TOKEN_REVOCADO existe en la base de datos');
+
+  const revColInfo = await query('PRAGMA table_info(TOKEN_REVOCADO);');
+  const revCols = revColInfo.map((c) => c.name);
+  assert(
+    ['id', 'token_hash', 'revocado_en'].every((c) => revCols.includes(c)),
+    'Tabla TOKEN_REVOCADO posee columnas id, token_hash y revocado_en'
+  );
+
+  const authTestApp = express();
+  authTestApp.use(cookieParser());
+  authTestApp.use(express.json());
+  authTestApp.use('/api/auth', authRouter);
+
+  const authTestServer = await new Promise((resolve) => {
+    const srv = authTestApp.listen(0, () => resolve(srv));
+  });
+
+  const hashesToClean = [];
+  const originalCaptchaCreate = svgCaptcha.create;
+  try {
+    const { port } = authTestServer.address();
+    const authBaseUrl = `http://127.0.0.1:${port}`;
+
+    let capturedCaptchaText = '';
+    svgCaptcha.create = (...args) => {
+      const generated = originalCaptchaCreate(...args);
+      capturedCaptchaText = generated.text;
+      return generated;
+    };
+
+    const captchaResp = await fetch(`${authBaseUrl}/api/auth/captcha`);
+    const captchaBody = await captchaResp.json();
+    svgCaptcha.create = originalCaptchaCreate;
+
+    const loginResp = await fetch(`${authBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nombre_usuario: 'admin',
+        password: 'admin123',
+        captchaId: captchaBody.captchaId,
+        captchaRespuesta: capturedCaptchaText,
+      }),
+    });
+    const loginBody = await loginResp.json();
+    const setCookieHeader = loginResp.headers.get('set-cookie') || '';
+    const tokenMatch = setCookieHeader.match(/token=([^;]+)/);
+    const cookieJwt = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+
+    assert(
+      loginResp.status === 200 &&
+        Boolean(cookieJwt) &&
+        /HttpOnly/i.test(setCookieHeader) &&
+        /Secure/i.test(setCookieHeader) &&
+        /SameSite=None/i.test(setCookieHeader) &&
+        /Partitioned/i.test(setCookieHeader) &&
+        !('token' in loginBody),
+      'POST /api/auth/login emite cookie token con HttpOnly, Secure, SameSite=None, Partitioned y sin token en JSON'
+    );
+
+    const meCookieResp = await fetch(`${authBaseUrl}/api/auth/me`, {
+      headers: { Cookie: `token=${cookieJwt}` },
+    });
+    const meCookieBody = await meCookieResp.json();
+    assert(
+      meCookieResp.status === 200 && meCookieBody.usuario?.nombre_usuario === 'admin',
+      'GET /api/auth/me autentica correctamente mediante cookie HttpOnly'
+    );
+
+    const meBearerResp = await fetch(`${authBaseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${cookieJwt}` },
+    });
+    const meBearerBody = await meBearerResp.json();
+    assert(
+      meBearerResp.status === 200 && meBearerBody.usuario?.nombre_usuario === 'admin',
+      'GET /api/auth/me mantiene fallback de autenticación vía Authorization: Bearer'
+    );
+
+    const logoutResp = await fetch(`${authBaseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: `token=${cookieJwt}` },
+    });
+    const logoutBody = await logoutResp.json();
+    const logoutClearCookie = logoutResp.headers.get('set-cookie') || '';
+    const cookieJwtHash = hashToken(cookieJwt);
+    hashesToClean.push(cookieJwtHash);
+
+    const revokedRow = await queryOne(
+      'SELECT id, token_hash FROM TOKEN_REVOCADO WHERE token_hash = ?;',
+      [cookieJwtHash]
+    );
+    assert(
+      logoutResp.status === 200 &&
+        logoutBody.message === 'Sesión cerrada' &&
+        Boolean(revokedRow) &&
+        /token=;/i.test(logoutClearCookie),
+      'POST /api/auth/logout responde 200, limpia la cookie e inserta el hash SHA-256 en TOKEN_REVOCADO'
+    );
+
+    const revokedCookieResp = await fetch(`${authBaseUrl}/api/auth/me`, {
+      headers: { Cookie: `token=${cookieJwt}` },
+    });
+    assert(
+      revokedCookieResp.status === 401,
+      'GET /api/auth/me rechaza con HTTP 401 un token revocado enviado por cookie'
+    );
+
+    const revokedBearerResp = await fetch(`${authBaseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${cookieJwt}` },
+    });
+    assert(
+      revokedBearerResp.status === 401,
+      'GET /api/auth/me rechaza con HTTP 401 un token revocado enviado por Authorization: Bearer'
+    );
+
+    // Verificar revocación también cuando logout recibe el token por Authorization: Bearer
+    const bearerOnlyToken = jwt.sign(
+      { id_usuario: 1, rol: 'Administrador', nombre_usuario: 'admin', jti: crypto.randomUUID() },
+      JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+    const logoutBearerResp = await fetch(`${authBaseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${bearerOnlyToken}` },
+    });
+    const bearerOnlyHash = hashToken(bearerOnlyToken);
+    hashesToClean.push(bearerOnlyHash);
+
+    const revokedBearerAfterLogout = await fetch(`${authBaseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${bearerOnlyToken}` },
+    });
+    assert(
+      logoutBearerResp.status === 200 && revokedBearerAfterLogout.status === 401,
+      'POST /api/auth/logout revoca tokens recibidos por cabecera Authorization: Bearer'
+    );
+  } finally {
+    svgCaptcha.create = originalCaptchaCreate;
+    for (const h of hashesToClean) {
+      await run('DELETE FROM TOKEN_REVOCADO WHERE token_hash = ?;', [h]);
+    }
+    await new Promise((resolve) => authTestServer.close(resolve));
   }
 
   const suiteEndNs = process.hrtime.bigint();

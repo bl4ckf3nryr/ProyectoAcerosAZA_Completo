@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
@@ -29,14 +30,31 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  const PORT = process.env.PORT || 3000;
   const isProduction = process.env.NODE_ENV === 'production';
+  const PORT = isProduction ? Number(process.env.PORT) || 3000 : 3000;
 
-  // Configuración CORS con lista blanca de orígenes permitidos
-  const rawAllowedOrigins = process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGIN;
-  const allowedOrigins = rawAllowedOrigins
-    ? rawAllowedOrigins.split(',').map((o) => o.trim()).filter(Boolean)
-    : ['http://localhost:5173', 'http://localhost:3000'];
+  // Configuración CORS con lista blanca estricta de orígenes permitidos (nunca *) y credenciales
+  const defaultAllowedOrigins = [
+    'http://localhost:5173',
+    'http://localhost:3000',
+    'https://proyecto-aceros-aza-completo.vercel.app',
+  ];
+  const rawAllowedOrigins = [process.env.ALLOWED_ORIGINS, process.env.CORS_ORIGIN]
+    .filter(Boolean)
+    .join(',');
+  const parsedOrigins = rawAllowedOrigins
+    ? rawAllowedOrigins
+        .split(',')
+        .map((o) => o.trim())
+        .filter((o) => Boolean(o) && o !== '*')
+    : [];
+  const allowedOrigins = Array.from(new Set([...defaultAllowedOrigins, ...parsedOrigins]));
+
+  const corsBaseOptions = {
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-service-token', 'X-Requested-With'],
+  };
 
   app.use(
     cors((req, callback) => {
@@ -44,14 +62,19 @@ async function startServer() {
 
       // Permitir peticiones sin origen (ej. Postman, cURL, telemetría de servidor)
       if (!origin) {
-        return callback(null, { origin: true, credentials: true });
+        return callback(null, { ...corsBaseOptions, origin: false });
       }
 
-      // Permitir peticiones del mismo host cuando frontend y backend comparten dominio
+      // Permitir peticiones del mismo host cuando frontend y backend comparten dominio (incl. proxy inverso)
       let isSameHost = false;
       try {
+        const originHost = new URL(origin).host;
+        const forwardedHost = (req.get('x-forwarded-host') || '').split(',')[0].trim();
         const requestHost = req.get('host');
-        if (requestHost && new URL(origin).host === requestHost) {
+        if (
+          (forwardedHost && originHost === forwardedHost) ||
+          (requestHost && originHost === requestHost)
+        ) {
           isSameHost = true;
         }
       } catch {
@@ -59,7 +82,7 @@ async function startServer() {
       }
 
       if (isSameHost || allowedOrigins.includes(origin)) {
-        return callback(null, { origin: true, credentials: true });
+        return callback(null, { ...corsBaseOptions, origin });
       }
 
       return callback(new Error('No permitido por CORS'));
@@ -93,6 +116,7 @@ async function startServer() {
     );
   }
 
+  app.use(cookieParser());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -143,7 +167,7 @@ async function startServer() {
       status: 'OK',
       sistema: 'Sistema Web de Monitoreo y Trazabilidad del Trefilado',
       empresa: 'Aceros AZA',
-      desarrolladores: ['Lancelot Castro'],
+      desarrolladores: ['Lancelot Castro', 'Rodrigo Mancilla'],
       timestamp: new Date().toISOString()
     });
   });

@@ -117,12 +117,19 @@ CREATE TABLE IF NOT EXISTS CONFIGURACION (
     actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS TOKEN_REVOCADO (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT UNIQUE NOT NULL,
+    revocado_en DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_inspeccion_fecha_lote ON INSPECCION (fecha_hora, id_lote);
 CREATE INDEX IF NOT EXISTS idx_inspeccion_receta ON INSPECCION (id_receta);
 CREATE INDEX IF NOT EXISTS idx_lote_turno ON LOTE (id_turno);
 CREATE INDEX IF NOT EXISTS idx_inspeccion_fecha_hora ON INSPECCION (fecha_hora DESC);
 CREATE INDEX IF NOT EXISTS idx_auditoria_fecha ON AUDITORIA (fecha_hora DESC);
 CREATE INDEX IF NOT EXISTS idx_auditoria_tabla ON AUDITORIA (tabla_afectada, registro_id);
+CREATE INDEX IF NOT EXISTS idx_token_revocado_hash ON TOKEN_REVOCADO (token_hash);
 `;
 
 /**

@@ -4,10 +4,63 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import svgCaptcha from 'svg-captcha';
 import { queryOne, run, query } from '../../config/db.js';
-import { JWT_SECRET, authenticateJWT } from '../../shared/middlewares/auth.middleware.js';
+import { JWT_EXPIRES_IN } from '../../config/env.js';
+import {
+  JWT_SECRET,
+  authenticateJWT,
+  extractToken,
+  hashToken,
+} from '../../shared/middlewares/auth.middleware.js';
 import { getSeguridadConfig } from '../config/config.controller.js';
 
 export const authRouter = Router();
+
+const DEFAULT_JWT_HOURS = 8;
+
+/**
+ * Convierte JWT_EXPIRES_IN (ej. '8', '8h', '30m', '1d') a string compatible con jsonwebtoken y maxAge en ms.
+ */
+function parseJwtExpiration(rawValue) {
+  const value = String(rawValue || '').trim();
+  if (/^\d+$/.test(value)) {
+    const hours = Number(value);
+    if (hours > 0) {
+      return { expiresIn: `${hours}h`, maxAgeMs: hours * 60 * 60 * 1000 };
+    }
+  }
+
+  const match = value.match(/^(\d+)\s*([smhd])$/i);
+  if (match) {
+    const amount = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    const unitMs = { s: 1000, m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 };
+    if (amount > 0 && unitMs[unit]) {
+      return { expiresIn: `${amount}${unit}`, maxAgeMs: amount * unitMs[unit] };
+    }
+  }
+
+  return {
+    expiresIn: `${DEFAULT_JWT_HOURS}h`,
+    maxAgeMs: DEFAULT_JWT_HOURS * 60 * 60 * 1000,
+  };
+}
+
+/**
+ * Opciones estándar de cookie cross-site (Vercel <-> Render e iframes HTTPS).
+ */
+export function getAuthCookieOptions(maxAgeMs) {
+  const options = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none',
+    partitioned: true,
+    path: '/',
+  };
+  if (typeof maxAgeMs === 'number') {
+    options.maxAge = maxAgeMs;
+  }
+  return options;
+}
 
 // Almacén temporal en memoria para CAPTCHAs (expiración: 5 minutos, uso único)
 const CAPTCHA_TTL_MS = 5 * 60 * 1000;
@@ -166,16 +219,51 @@ authRouter.post('/login', async (req, res) => {
       rol: user.rol
     };
 
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '8h' });
+    const { expiresIn, maxAgeMs } = parseJwtExpiration(JWT_EXPIRES_IN);
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn });
+
+    res.cookie('token', token, getAuthCookieOptions(maxAgeMs));
 
     res.json({
       message: 'Autenticación exitosa',
-      token,
       usuario: payload
     });
   } catch (err) {
     console.error('[AUTH] Error en login:', err);
     res.status(500).json({ error: 'Error interno de autenticación' });
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ * Revoca el JWT actual (cookie o cabecera Bearer) registrando su hash SHA-256 en TOKEN_REVOCADO
+ * y limpia la cookie HttpOnly del navegador.
+ */
+authRouter.post('/logout', async (req, res) => {
+  const token = extractToken(req);
+
+  try {
+    if (token) {
+      let shouldRevoke = false;
+      try {
+        jwt.verify(token, JWT_SECRET, { ignoreExpiration: true });
+        shouldRevoke = true;
+      } catch {
+        shouldRevoke = false;
+      }
+
+      if (shouldRevoke) {
+        const tokenHash = hashToken(token);
+        await run('INSERT OR IGNORE INTO TOKEN_REVOCADO (token_hash) VALUES (?);', [tokenHash]);
+      }
+    }
+
+    res.clearCookie('token', getAuthCookieOptions());
+    res.status(200).json({ message: 'Sesión cerrada' });
+  } catch (err) {
+    console.error('[AUTH] Error en logout:', err);
+    res.clearCookie('token', getAuthCookieOptions());
+    res.status(500).json({ error: 'Error interno al cerrar sesión' });
   }
 });
 

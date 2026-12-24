@@ -4,18 +4,6 @@
 
 const API_BASE = import.meta.env.VITE_BACKEND_URL || '/api';
 
-export function getAuthToken() {
-  return localStorage.getItem('aza_auth_token');
-}
-
-export function setAuthToken(token) {
-  if (token) {
-    localStorage.setItem('aza_auth_token', token);
-  } else {
-    localStorage.removeItem('aza_auth_token');
-  }
-}
-
 function notifyForbidden(detailMessage) {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -30,7 +18,6 @@ function notifyForbidden(detailMessage) {
 }
 
 async function apiFetch(endpoint, options = {}) {
-  const token = getAuthToken();
   const headers = {
     ...(options.headers || {}),
   };
@@ -39,12 +26,9 @@ async function apiFetch(endpoint, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  if (token && !headers['Authorization']) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -77,6 +61,11 @@ export const api = {
     request('/auth/login', {
       method: 'POST',
       body: JSON.stringify(credentials),
+    }),
+
+  logout: () =>
+    request('/auth/logout', {
+      method: 'POST',
     }),
 
   getMe: () => request('/auth/me'),
