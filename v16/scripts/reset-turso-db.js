@@ -1,12 +1,16 @@
 /**
- * Script de utilidad para desarrollo local (v14):
+ * Script de utilidad para desarrollo local (v14/v16):
  * Reinicia por completo una base de datos en Turso (DROP + CREATE + SEED)
  * utilizando @libsql/client y el esquema oficial db/migrations/001_init.sql.
  *
  * Uso manual desde computador local:
  *   node scripts/reset-turso-db.js
  *
- * NOTA: Este script NO debe ejecutarse en producción (Render).
+ * Para poblar la base de producción por primera vez de forma controlada:
+ *   NODE_ENV=production node scripts/reset-turso-db.js --force-prod
+ *
+ * NOTA: Sin el flag explícito --force-prod, la ejecución permanece bloqueada
+ * cuando NODE_ENV=production o RENDER=true.
  */
 
 import dotenv from 'dotenv';
@@ -134,9 +138,20 @@ async function resetTursoDatabase() {
   console.log(' Sistema Web de Monitoreo y Trazabilidad del Trefilado — Aceros AZA');
   console.log('====================================================================\n');
 
-  if (process.env.RENDER === 'true' || process.env.NODE_ENV === 'production') {
-    console.error('[SEGURIDAD] Ejecución bloqueada: este script es solo para uso manual en desarrollo local, no en producción.');
+  const cliArgs = process.argv.slice(2);
+  const forceProd = cliArgs.includes('--force-prod');
+  const isProductionEnv = process.env.RENDER === 'true' || process.env.NODE_ENV === 'production';
+
+  if (isProductionEnv && !forceProd) {
+    console.error('[SEGURIDAD] Ejecución bloqueada: este script no se ejecuta en producción por defecto (NODE_ENV=production o RENDER=true).');
+    console.error('            Para una inicialización controlada, pase el flag explícito --force-prod:');
+    console.error('            NODE_ENV=production node scripts/reset-turso-db.js --force-prod');
     process.exit(1);
+  }
+
+  if (isProductionEnv && forceProd) {
+    console.warn('[ADVERTENCIA] Flag explícito --force-prod detectado. Ejecutando reinicio completo en ambiente de PRODUCCIÓN.');
+    console.warn('              Esta operación eliminará y volverá a crear todas las tablas de la base destino.\n');
   }
 
   const {
@@ -149,14 +164,16 @@ async function resetTursoDatabase() {
   } = resolveTursoCredentials();
 
   if (!activeUrl) {
-    console.error(`[ERROR] Falta la variable ${urlVar} (o TURSO_DATABASE_URL) en el archivo .env.`);
+    const fallbackHint = urlVar !== 'TURSO_DATABASE_URL' ? ' (o TURSO_DATABASE_URL)' : '';
+    console.error(`[ERROR] Falta la variable ${urlVar}${fallbackHint} en el archivo .env.`);
     console.error(`        Ejemplo: ${urlVar}=libsql://tu-db-${envLabel}.turso.io`);
     process.exit(1);
   }
 
   const isLocalFile = activeUrl.startsWith('file:');
   if (!isLocalFile && !activeToken) {
-    console.error(`[ERROR] Falta la variable ${tokenVar} (o TURSO_AUTH_TOKEN) en el archivo .env.`);
+    const fallbackHint = tokenVar !== 'TURSO_AUTH_TOKEN' ? ' (o TURSO_AUTH_TOKEN)' : '';
+    console.error(`[ERROR] Falta la variable ${tokenVar}${fallbackHint} en el archivo .env.`);
     process.exit(1);
   }
 
@@ -218,7 +235,7 @@ async function resetTursoDatabase() {
   `;
   await client.batch(
     [
-      { sql: insertUserSql, args: [1, 1, 'admin', '11.111.111-1', 'Mancilla', hashAdmin] },
+      { sql: insertUserSql, args: [1, 1, 'admin', '11.111.111-1', 'Castro', hashAdmin] },
       { sql: insertUserSql, args: [2, 2, 'supervisor', '12.222.222-2', 'Castro', hashSuper] },
       { sql: insertUserSql, args: [3, 3, 'operador1', '13.333.333-3', 'Soto', hashOper] },
       { sql: insertUserSql, args: [4, 3, 'operador2', '14.444.444-4', 'Vargas', hashOper] },
