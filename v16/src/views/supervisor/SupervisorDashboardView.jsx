@@ -30,8 +30,76 @@ import {
   Maximize2,
   Users,
   LockOpen,
-  UserX
+  UserX,
+  Calendar,
+  CalendarClock
 } from 'lucide-react';
+
+function formatLocalDateInput(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getOperatorRangeBounds(rangeKey, customDesde, customHasta) {
+  const now = new Date();
+
+  if (rangeKey === '24h') {
+    const start = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    return {
+      desde: start.toISOString(),
+      hasta: now.toISOString(),
+      label: 'Últimas 24 horas',
+    };
+  }
+
+  if (rangeKey === '7d') {
+    const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    return {
+      desde: start.toISOString(),
+      hasta: now.toISOString(),
+      label: 'Últimos 7 días',
+    };
+  }
+
+  if (rangeKey === '30d') {
+    const start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    return {
+      desde: start.toISOString(),
+      hasta: now.toISOString(),
+      label: 'Últimos 30 días',
+    };
+  }
+
+  if (rangeKey === '3m') {
+    const start = new Date(now);
+    start.setMonth(start.getMonth() - 3);
+    return {
+      desde: start.toISOString(),
+      hasta: now.toISOString(),
+      label: 'Últimos 3 meses',
+    };
+  }
+
+  // Personalizado
+  const desdeClean = customDesde || '';
+  const hastaClean = customHasta || '';
+  let label = 'Rango personalizado (acumulado total)';
+  if (desdeClean && hastaClean) {
+    label = `Desde ${desdeClean} hasta ${hastaClean}`;
+  } else if (desdeClean) {
+    label = `Desde ${desdeClean}`;
+  } else if (hastaClean) {
+    label = `Hasta ${hastaClean}`;
+  }
+
+  return {
+    desde: desdeClean || undefined,
+    hasta: hastaClean || undefined,
+    label,
+  };
+}
 
 export function SupervisorDashboardView() {
   const [fechaDesde, setFechaDesde] = useState('');
@@ -54,6 +122,15 @@ export function SupervisorDashboardView() {
   const [histogramData, setHistogramData] = useState([]);
   const [operatorPerfData, setOperatorPerfData] = useState([]);
   const [operatorViewMode, setOperatorViewMode] = useState('total');
+  const [operatorRange, setOperatorRange] = useState('3m');
+  const [operatorCustomDesde, setOperatorCustomDesde] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return formatLocalDateInput(d);
+  });
+  const [operatorCustomHasta, setOperatorCustomHasta] = useState(() => formatLocalDateInput(new Date()));
+  const [loadingOperators, setLoadingOperators] = useState(false);
+  const [operatorError, setOperatorError] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [savedViews, setSavedViews] = useState([
@@ -94,6 +171,36 @@ export function SupervisorDashboardView() {
     loadMeta();
   }, []);
 
+  const loadOperatorPerformance = async () => {
+    if (operatorRange === 'custom' && operatorCustomDesde && operatorCustomHasta && operatorCustomDesde > operatorCustomHasta) {
+      setOperatorError('La fecha "Desde" no puede ser posterior a la fecha "Hasta".');
+      setOperatorPerfData([]);
+      return;
+    }
+
+    const { desde, hasta } = getOperatorRangeBounds(operatorRange, operatorCustomDesde, operatorCustomHasta);
+    setLoadingOperators(true);
+    setOperatorError('');
+
+    try {
+      const opRes = await api.getDashboardDesempenoOperadores({
+        desde,
+        hasta,
+        id_receta: recetaId || undefined,
+        estado: estadoFilter || undefined,
+        id_turno: turnoId || undefined,
+        id_lote: loteId || undefined,
+      });
+      setOperatorPerfData(Array.isArray(opRes) ? opRes : []);
+    } catch (err) {
+      console.error('[DASHBOARD] Error al cargar desempeño por operador:', err);
+      setOperatorError(err.message || 'Error al cargar desempeño por operador.');
+      setOperatorPerfData([]);
+    } finally {
+      setLoadingOperators(false);
+    }
+  };
+
   const loadDashboardData = async () => {
     setLoading(true);
     const params = {
@@ -106,13 +213,12 @@ export function SupervisorDashboardView() {
     };
 
     try {
-      const [sumRes, trRes, recRes, shRes, histRes, opRes] = await Promise.all([
+      const [sumRes, trRes, recRes, shRes, histRes] = await Promise.all([
         api.getDashboardSummary(params),
         api.getDashboardTrend(params),
         api.getDashboardByRecipe(params),
         api.getDashboardByShift(params),
         api.getDashboardHistogram(params),
-        api.getDashboardDesempenoOperadores(params)
       ]);
 
       setKpis(sumRes.kpis);
@@ -120,7 +226,6 @@ export function SupervisorDashboardView() {
       setByRecipeData(recRes.by_recipe || []);
       setByShiftData(shRes.by_shift || []);
       setHistogramData(histRes.histogram || []);
-      setOperatorPerfData(Array.isArray(opRes) ? opRes : []);
     } catch (err) {
       console.error('[DASHBOARD] Error al cargar métricas:', err);
     } finally {
@@ -146,13 +251,18 @@ export function SupervisorDashboardView() {
   }, [fechaDesde, fechaHasta, recetaId, estadoFilter, turnoId, loteId]);
 
   useEffect(() => {
+    loadOperatorPerformance();
+  }, [operatorRange, operatorCustomDesde, operatorCustomHasta, recetaId, estadoFilter, turnoId, loteId]);
+
+  useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
       loadDashboardData();
+      loadOperatorPerformance();
       loadBlockedUsers();
     }, 10000);
     return () => clearInterval(interval);
-  }, [autoRefresh, fechaDesde, fechaHasta, recetaId, estadoFilter, turnoId, loteId]);
+  }, [autoRefresh, fechaDesde, fechaHasta, recetaId, estadoFilter, turnoId, loteId, operatorRange, operatorCustomDesde, operatorCustomHasta]);
 
   const handleDesbloquearUsuario = async (usuario) => {
     setUnblockingId(usuario.id_usuario);
@@ -243,6 +353,12 @@ export function SupervisorDashboardView() {
     link.download = `dashboard_kpis_aza_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
   };
+
+  const activeOperatorRangeMeta = getOperatorRangeBounds(
+    operatorRange,
+    operatorCustomDesde,
+    operatorCustomHasta
+  );
 
   const activeOperators = operatorPerfData.filter((op) => Number(op.total_inspecciones) > 0);
   const operatorsForStats = activeOperators.length > 0 ? activeOperators : operatorPerfData;
@@ -787,7 +903,7 @@ export function SupervisorDashboardView() {
 
       {/* Gráfico 5: Comparativa de Desempeño por Operador */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-md space-y-4 transition-colors">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -800,94 +916,182 @@ export function SupervisorDashboardView() {
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Evaluación de inspecciones aprobadas y rechazadas según el operador responsable del lote
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+              <span>Evaluación de inspecciones aprobadas y rechazadas según el operador responsable del lote</span>
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-orange-600 dark:text-orange-400">
+                <Calendar size={12} />
+                <span>{activeOperatorRangeMeta.label}</span>
+              </span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <label
-              htmlFor="operator-view-mode"
-              className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
-            >
-              Vista:
-            </label>
-            <select
-              id="operator-view-mode"
-              value={operatorViewMode}
-              onChange={(e) => setOperatorViewMode(e.target.value)}
-              className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500 cursor-pointer"
-            >
-              <option value="total">Total Inspecciones</option>
-              <option value="porcentaje">Porcentaje de Aprobación</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="operator-range-select"
+                className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
+              >
+                Rango:
+              </label>
+              <select
+                id="operator-range-select"
+                value={operatorRange}
+                onChange={(e) => setOperatorRange(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500 cursor-pointer"
+              >
+                <option value="24h">24 horas</option>
+                <option value="7d">7 días</option>
+                <option value="30d">30 días</option>
+                <option value="3m">3 meses</option>
+                <option value="custom">Personalizado</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="operator-view-mode"
+                className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
+              >
+                Vista:
+              </label>
+              <select
+                id="operator-view-mode"
+                value={operatorViewMode}
+                onChange={(e) => setOperatorViewMode(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500 cursor-pointer"
+              >
+                <option value="total">Total Inspecciones</option>
+                <option value="porcentaje">Porcentaje de Aprobación</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        <div className="h-72 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={operatorPerfData}
-              margin={{ top: 26, right: 24, left: -10, bottom: 4 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" strokeOpacity={0.28} />
-              <XAxis dataKey="nombre_operador" stroke="#64748b" fontSize={11} />
-              <YAxis
-                stroke="#64748b"
-                fontSize={11}
-                unit={operatorViewMode === 'porcentaje' ? '%' : ''}
-                domain={operatorViewMode === 'porcentaje' ? [0, 100] : [0, 'auto']}
+        {operatorRange === 'custom' && (
+          <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800">
+            <div>
+              <label
+                htmlFor="operator-custom-desde"
+                className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1"
+              >
+                Desde
+              </label>
+              <input
+                id="operator-custom-desde"
+                type="date"
+                value={operatorCustomDesde}
+                onChange={(e) => setOperatorCustomDesde(e.target.value)}
+                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
               />
-              <Tooltip content={renderOperatorTooltip} />
-              <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-              {operatorsForStats.length > 0 && (
-                <ReferenceLine
-                  y={operatorViewMode === 'porcentaje' ? avgApprovalPct : avgApprovedCount}
-                  stroke="#f59e0b"
-                  strokeDasharray="5 5"
-                  strokeWidth={2}
-                  ifOverflow="extendDomain"
-                  label={{
-                    value:
-                      operatorViewMode === 'porcentaje'
-                        ? `Promedio: ${avgApprovalPct}%`
-                        : `Promedio: ${avgApprovedCount} (${avgApprovalPct}%)`,
-                    position: 'insideTopRight',
-                    fill: '#d97706',
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                />
-              )}
-              <Bar
-                dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
-                name="Aprobadas"
-                fill="#10b981"
-                radius={[4, 4, 0, 0]}
+            </div>
+            <div>
+              <label
+                htmlFor="operator-custom-hasta"
+                className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1"
               >
-                <LabelList
+                Hasta
+              </label>
+              <input
+                id="operator-custom-hasta"
+                type="date"
+                value={operatorCustomHasta}
+                onChange={(e) => setOperatorCustomHasta(e.target.value)}
+                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {operatorError ? (
+          <div className="h-72 w-full flex flex-col items-center justify-center rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 text-center px-6 gap-2">
+            <AlertTriangle size={28} className="text-rose-500 dark:text-rose-400" />
+            <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">{operatorError}</p>
+            <p className="text-xs text-rose-600/80 dark:text-rose-400/80">
+              Ajuste el rango de fechas para volver a consultar la comparativa.
+            </p>
+          </div>
+        ) : loadingOperators ? (
+          <div className="h-72 w-full flex flex-col items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 text-slate-500 dark:text-slate-400 gap-2">
+            <RefreshCw size={22} className="animate-spin text-orange-500" />
+            <p className="text-xs font-medium">Actualizando comparativa de operadores...</p>
+          </div>
+        ) : activeOperators.length === 0 ? (
+          <div className="h-72 w-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/40 text-center px-6 gap-2">
+            <CalendarClock size={28} className="text-slate-400 dark:text-slate-500" />
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              Sin inspecciones registradas para este rango de tiempo
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+              No se encontraron datos de desempeño para <span className="font-semibold">{activeOperatorRangeMeta.label}</span>. Pruebe seleccionando un período más amplio o ajustando las fechas personalizadas.
+            </p>
+          </div>
+        ) : (
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={operatorPerfData}
+                margin={{ top: 26, right: 24, left: -10, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" strokeOpacity={0.28} />
+                <XAxis dataKey="nombre_operador" stroke="#64748b" fontSize={11} />
+                <YAxis
+                  stroke="#64748b"
+                  fontSize={11}
+                  unit={operatorViewMode === 'porcentaje' ? '%' : ''}
+                  domain={operatorViewMode === 'porcentaje' ? [0, 100] : [0, 'auto']}
+                />
+                <Tooltip content={renderOperatorTooltip} />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+                {operatorsForStats.length > 0 && (
+                  <ReferenceLine
+                    y={operatorViewMode === 'porcentaje' ? avgApprovalPct : avgApprovedCount}
+                    stroke="#f59e0b"
+                    strokeDasharray="5 5"
+                    strokeWidth={2}
+                    ifOverflow="extendDomain"
+                    label={{
+                      value:
+                        operatorViewMode === 'porcentaje'
+                          ? `Promedio: ${avgApprovalPct}%`
+                          : `Promedio: ${avgApprovedCount} (${avgApprovalPct}%)`,
+                      position: 'insideTopRight',
+                      fill: '#d97706',
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  />
+                )}
+                <Bar
                   dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
-                  position="top"
-                  formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
-                  className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
-                />
-              </Bar>
-              <Bar
-                dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
-                name="Rechazadas"
-                fill="#ef4444"
-                radius={[4, 4, 0, 0]}
-              >
-                <LabelList
+                  name="Aprobadas"
+                  fill="#10b981"
+                  radius={[4, 4, 0, 0]}
+                >
+                  <LabelList
+                    dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_aprobacion' : 'aprobadas'}
+                    position="top"
+                    formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
+                    className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
+                <Bar
                   dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
-                  position="top"
-                  formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
-                  className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+                  name="Rechazadas"
+                  fill="#ef4444"
+                  radius={[4, 4, 0, 0]}
+                >
+                  <LabelList
+                    dataKey={operatorViewMode === 'porcentaje' ? 'porcentaje_rechazo' : 'rechazadas'}
+                    position="top"
+                    formatter={(val) => (operatorViewMode === 'porcentaje' ? `${val}%` : val)}
+                    className="fill-slate-700 dark:fill-slate-200 text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
 
         {/* Resumen Ejecutivo */}
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800">

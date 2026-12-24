@@ -305,8 +305,91 @@ dashboardRouter.get('/drilldown', authenticateJWT, async (req, res) => {
 });
 
 /**
+ * Valida una fecha ISO 8601 (YYYY-MM-DD o fecha-hora completa) y la normaliza a ISO UTC.
+ * Retorna { value, error }.
+ */
+function parseIsoDateParam(rawValue, label, isEndDate = false) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') {
+    return { value: null, error: null };
+  }
+
+  if (typeof rawValue !== 'string') {
+    return {
+      value: null,
+      error: `El parámetro "${label}" debe ser una fecha ISO 8601 válida (ej. YYYY-MM-DD o YYYY-MM-DDTHH:mm:ssZ).`,
+    };
+  }
+
+  const trimmed = rawValue.trim();
+  if (!trimmed) {
+    return { value: null, error: null };
+  }
+
+  // Formato solo fecha: YYYY-MM-DD
+  const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const checkDate = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      checkDate.getUTCFullYear() !== year ||
+      checkDate.getUTCMonth() + 1 !== month ||
+      checkDate.getUTCDate() !== day
+    ) {
+      return {
+        value: null,
+        error: `La fecha "${label}" (${trimmed}) no es una fecha de calendario válida.`,
+      };
+    }
+
+    const suffix = isEndDate ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+    return { value: `${trimmed}${suffix}`, error: null };
+  }
+
+  // Formato fecha-hora ISO 8601
+  const dateTimeMatch = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/
+  );
+  if (!dateTimeMatch) {
+    return {
+      value: null,
+      error: `El parámetro "${label}" (${trimmed}) no tiene un formato ISO 8601 válido.`,
+    };
+  }
+
+  const year = Number(dateTimeMatch[1]);
+  const month = Number(dateTimeMatch[2]);
+  const day = Number(dateTimeMatch[3]);
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() + 1 !== month ||
+    calendarCheck.getUTCDate() !== day
+  ) {
+    return {
+      value: null,
+      error: `La fecha "${label}" (${trimmed}) no es una fecha de calendario válida.`,
+    };
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      value: null,
+      error: `La fecha "${label}" (${trimmed}) no es válida.`,
+    };
+  }
+
+  return { value: parsed.toISOString(), error: null };
+}
+
+/**
  * GET /api/dashboard/desempeno-operadores
  * Comparativa de desempeño por operador (Supervisor y Administrador)
+ * Acepta query params opcionales `desde` y `hasta` en formato ISO 8601
+ * (con compatibilidad con `fecha_desde` y `fecha_hasta`).
  */
 dashboardRouter.get(
   '/desempeno-operadores',
@@ -314,7 +397,33 @@ dashboardRouter.get(
   requireRole('Supervisor', 'Administrador'),
   async (req, res) => {
     try {
-      const { fecha_desde, fecha_hasta, id_receta, estado, id_turno, id_lote } = req.query;
+      const { desde, hasta, fecha_desde, fecha_hasta, id_receta, estado, id_turno, id_lote } = req.query;
+
+      const rawDesde = desde !== undefined ? desde : fecha_desde;
+      const rawHasta = hasta !== undefined ? hasta : fecha_hasta;
+
+      const parsedDesde = parseIsoDateParam(rawDesde, 'desde', false);
+      if (parsedDesde.error) {
+        res.status(400).json({ error: parsedDesde.error });
+        return;
+      }
+
+      const parsedHasta = parseIsoDateParam(rawHasta, 'hasta', true);
+      if (parsedHasta.error) {
+        res.status(400).json({ error: parsedHasta.error });
+        return;
+      }
+
+      if (
+        parsedDesde.value &&
+        parsedHasta.value &&
+        new Date(parsedDesde.value).getTime() > new Date(parsedHasta.value).getTime()
+      ) {
+        res.status(400).json({
+          error: 'La fecha "desde" no puede ser posterior a la fecha "hasta".',
+        });
+        return;
+      }
 
       const loteJoinConditions = [];
       const loteJoinParams = [];
@@ -329,13 +438,13 @@ dashboardRouter.get(
 
       const inspJoinConditions = [];
       const inspJoinParams = [];
-      if (fecha_desde) {
+      if (parsedDesde.value) {
         inspJoinConditions.push('datetime(i.fecha_hora) >= datetime(?)');
-        inspJoinParams.push(fecha_desde);
+        inspJoinParams.push(parsedDesde.value);
       }
-      if (fecha_hasta) {
+      if (parsedHasta.value) {
         inspJoinConditions.push('datetime(i.fecha_hora) <= datetime(?)');
-        inspJoinParams.push(fecha_hasta);
+        inspJoinParams.push(parsedHasta.value);
       }
       if (id_receta) {
         if (id_receta === 'null' || id_receta === '0') {

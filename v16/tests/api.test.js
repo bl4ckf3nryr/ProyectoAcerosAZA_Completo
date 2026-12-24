@@ -19,6 +19,7 @@ import { JWT_SECRET, hashToken } from '../backend/shared/middlewares/auth.middle
 import { validarRutChileno } from '../backend/utils/rutValidator.js';
 import { registrarAuditoria } from '../backend/shared/helpers/auditoriaHelper.js';
 import { authRouter } from '../backend/modules/auth/auth.controller.js';
+import { dashboardRouter } from '../backend/modules/dashboard/dashboard.controller.js';
 import { usuariosRouter } from '../backend/modules/usuarios/usuarios.controller.js';
 import { recetasRouter } from '../backend/modules/recetas/recetas.controller.js';
 
@@ -554,6 +555,95 @@ async function runTests() {
       await run('DELETE FROM TOKEN_REVOCADO WHERE token_hash = ?;', [h]);
     }
     await new Promise((resolve) => authTestServer.close(resolve));
+  }
+
+  // 16. Filtros de rango de tiempo en comparativo de desempeño por operador (v16 - Bloque 4)
+  console.log('\n[16. Filtros de Rango de Tiempo en Desempeño por Operador (v16)]');
+  const dashTestApp = express();
+  dashTestApp.use(cookieParser());
+  dashTestApp.use(express.json());
+  dashTestApp.use('/api/dashboard', dashboardRouter);
+
+  const dashTestServer = await new Promise((resolve) => {
+    const srv = dashTestApp.listen(0, () => resolve(srv));
+  });
+
+  try {
+    const { port } = dashTestServer.address();
+    const dashBaseUrl = `http://127.0.0.1:${port}`;
+    const dashHeaders = { Authorization: `Bearer ${token}` };
+
+    const respSinFiltro = await fetch(`${dashBaseUrl}/api/dashboard/desempeno-operadores`, {
+      headers: dashHeaders,
+    });
+    const bodySinFiltro = await respSinFiltro.json();
+    const totalSinFiltro = Array.isArray(bodySinFiltro)
+      ? bodySinFiltro.reduce((acc, op) => acc + Number(op.total_inspecciones || 0), 0)
+      : 0;
+    assert(
+      respSinFiltro.status === 200 &&
+        Array.isArray(bodySinFiltro) &&
+        bodySinFiltro.length === 3 &&
+        totalSinFiltro >= 2000,
+      `GET /api/dashboard/desempeno-operadores sin filtros devuelve 200 con acumulado total (${totalSinFiltro})`
+    );
+
+    const respRangoValido = await fetch(
+      `${dashBaseUrl}/api/dashboard/desempeno-operadores?desde=2026-09-01&hasta=2026-10-31`,
+      { headers: dashHeaders }
+    );
+    const bodyRangoValido = await respRangoValido.json();
+    const estructuraValida =
+      Array.isArray(bodyRangoValido) &&
+      bodyRangoValido.length === 3 &&
+      bodyRangoValido.every(
+        (op) =>
+          typeof op.nombre_operador === 'string' &&
+          typeof op.total_inspecciones === 'number' &&
+          typeof op.aprobadas === 'number' &&
+          typeof op.rechazadas === 'number' &&
+          typeof op.porcentaje_aprobacion === 'number' &&
+          typeof op.porcentaje_rechazo === 'number'
+      );
+    const totalRangoValido = Array.isArray(bodyRangoValido)
+      ? bodyRangoValido.reduce((acc, op) => acc + Number(op.total_inspecciones || 0), 0)
+      : 0;
+    assert(
+      respRangoValido.status === 200 && estructuraValida && totalRangoValido > 0 && totalRangoValido <= totalSinFiltro,
+      `GET /api/dashboard/desempeno-operadores?desde=2026-09-01&hasta=2026-10-31 devuelve 200 y estructura correcta (${totalRangoValido} inspecciones)`
+    );
+
+    const respFechaInvalida = await fetch(
+      `${dashBaseUrl}/api/dashboard/desempeno-operadores?desde=fecha-invalida&hasta=2026-10-31`,
+      { headers: dashHeaders }
+    );
+    const bodyFechaInvalida = await respFechaInvalida.json();
+    assert(
+      respFechaInvalida.status === 400 && Boolean(bodyFechaInvalida.error),
+      'GET /api/dashboard/desempeno-operadores retorna HTTP 400 con fecha "desde" inválida'
+    );
+
+    const respCalendarioInvalido = await fetch(
+      `${dashBaseUrl}/api/dashboard/desempeno-operadores?desde=2026-02-31&hasta=2026-03-10`,
+      { headers: dashHeaders }
+    );
+    const bodyCalendarioInvalido = await respCalendarioInvalido.json();
+    assert(
+      respCalendarioInvalido.status === 400 && Boolean(bodyCalendarioInvalido.error),
+      'GET /api/dashboard/desempeno-operadores retorna HTTP 400 con fecha inexistente en calendario (2026-02-31)'
+    );
+
+    const respRangoInvertido = await fetch(
+      `${dashBaseUrl}/api/dashboard/desempeno-operadores?desde=2026-10-31&hasta=2026-09-01`,
+      { headers: dashHeaders }
+    );
+    const bodyRangoInvertido = await respRangoInvertido.json();
+    assert(
+      respRangoInvertido.status === 400 && Boolean(bodyRangoInvertido.error),
+      'GET /api/dashboard/desempeno-operadores retorna HTTP 400 cuando "desde" es posterior a "hasta"'
+    );
+  } finally {
+    await new Promise((resolve) => dashTestServer.close(resolve));
   }
 
   const suiteEndNs = process.hrtime.bigint();
