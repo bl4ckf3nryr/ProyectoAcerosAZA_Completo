@@ -16,8 +16,13 @@ dist/
 build/
 coverage/
 
-# Base de Datos (Permitimos subir el .db para la demo en Render)
+# Base de Datos
 db/*.db-journal
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+db/trefilado.db
 
 # Logs
 *.log
