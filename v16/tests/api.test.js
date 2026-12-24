@@ -22,6 +22,8 @@ import { authRouter } from '../backend/modules/auth/auth.controller.js';
 import { dashboardRouter } from '../backend/modules/dashboard/dashboard.controller.js';
 import { usuariosRouter } from '../backend/modules/usuarios/usuarios.controller.js';
 import { recetasRouter } from '../backend/modules/recetas/recetas.controller.js';
+import { auditoriaRouter } from '../backend/modules/auditoria/auditoria.controller.js';
+import { inspeccionesRouter } from '../backend/modules/inspecciones/inspecciones.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -644,6 +646,153 @@ async function runTests() {
     );
   } finally {
     await new Promise((resolve) => dashTestServer.close(resolve));
+  }
+
+  // 17. Filtros ampliados en informes de gestión: Auditoría CSV e Histórico (v16 - Bloque 5A)
+  console.log('\n[17. Filtros Ampliados en Auditoría CSV e Histórico (v16 - Bloque 5A)]');
+  const informesTestApp = express();
+  informesTestApp.use(cookieParser());
+  informesTestApp.use(express.json());
+  informesTestApp.use('/api/admin/auditoria', auditoriaRouter);
+  informesTestApp.use('/api/inspecciones', inspeccionesRouter);
+
+  const informesTestServer = await new Promise((resolve) => {
+    const srv = informesTestApp.listen(0, () => resolve(srv));
+  });
+
+  const auditMarkerCrear = `TEST_AUDIT_CREAR_${Date.now()}`;
+  const auditMarkerDeshab = `TEST_AUDIT_DESHAB_${Date.now()}`;
+  const tempAuditIds = [];
+
+  try {
+    const { port } = informesTestServer.address();
+    const informesBaseUrl = `http://127.0.0.1:${port}`;
+    const adminHeaders = { Authorization: `Bearer ${token}` };
+
+    // Insertar filas temporales de auditoría para validar el filtro exacto por acción
+    const insertCrear = await run(
+      `INSERT INTO AUDITORIA (usuario_id, accion, tabla_afectada, registro_id, detalles, fecha_hora)
+       VALUES (?, 'CREAR', 'RECETA', 99991, ?, ?);`,
+      [1, auditMarkerCrear, new Date().toISOString()]
+    );
+    tempAuditIds.push(insertCrear.lastInsertRowid);
+
+    const insertDeshab = await run(
+      `INSERT INTO AUDITORIA (usuario_id, accion, tabla_afectada, registro_id, detalles, fecha_hora)
+       VALUES (?, 'DESHABILITAR', 'USUARIO', 99992, ?, ?);`,
+      [1, auditMarkerDeshab, new Date().toISOString()]
+    );
+    tempAuditIds.push(insertDeshab.lastInsertRowid);
+
+    const respAuditCsv = await fetch(
+      `${informesBaseUrl}/api/admin/auditoria/exportar?accion=DESHABILITAR`,
+      { headers: adminHeaders }
+    );
+    const auditCsvText = await respAuditCsv.text();
+    const auditLines = auditCsvText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+    const dataLines = auditLines.slice(1);
+    const soloDeshabilitar =
+      dataLines.length > 0 && dataLines.every((line) => line.includes(',DESHABILITAR,'));
+    assert(
+      respAuditCsv.status === 200 &&
+        soloDeshabilitar &&
+        auditCsvText.includes(auditMarkerDeshab) &&
+        !auditCsvText.includes(auditMarkerCrear),
+      'GET /api/admin/auditoria/exportar?accion=DESHABILITAR retorna CSV filtrado correctamente'
+    );
+
+    const respAuditBadDate = await fetch(
+      `${informesBaseUrl}/api/admin/auditoria/exportar?desde=fecha-invalida`,
+      { headers: adminHeaders }
+    );
+    const bodyAuditBadDate = await respAuditBadDate.json();
+    assert(
+      respAuditBadDate.status === 400 && Boolean(bodyAuditBadDate.error),
+      'GET /api/admin/auditoria/exportar retorna HTTP 400 con fecha inválida'
+    );
+
+    const respAuditBadAccion = await fetch(
+      `${informesBaseUrl}/api/admin/auditoria/exportar?accion=BORRAR_TODO`,
+      { headers: adminHeaders }
+    );
+    const bodyAuditBadAccion = await respAuditBadAccion.json();
+    assert(
+      respAuditBadAccion.status === 400 && Boolean(bodyAuditBadAccion.error),
+      'GET /api/admin/auditoria/exportar retorna HTTP 400 con acción fuera de lista permitida'
+    );
+
+    const respMeta = await fetch(`${informesBaseUrl}/api/inspecciones/meta/filtros`);
+    const bodyMeta = await respMeta.json();
+    assert(
+      respMeta.status === 200 &&
+        Array.isArray(bodyMeta.operadores) &&
+        bodyMeta.operadores.length > 0 &&
+        Array.isArray(bodyMeta.batches) &&
+        bodyMeta.batches.length > 0,
+      'GET /api/inspecciones/meta/filtros incluye operadores y batches para el panel de filtros'
+    );
+
+    const respByOperador = await fetch(
+      `${informesBaseUrl}/api/inspecciones?id_usuario=3&limit=50`,
+      { headers: adminHeaders }
+    );
+    const bodyByOperador = await respByOperador.json();
+    const todosOperador3 =
+      Array.isArray(bodyByOperador.inspecciones) &&
+      bodyByOperador.inspecciones.length > 0 &&
+      bodyByOperador.inspecciones.every((row) => Number(row.id_usuario) === 3);
+    assert(
+      respByOperador.status === 200 &&
+        todosOperador3 &&
+        Number(bodyByOperador.total) > 0 &&
+        Number(bodyByOperador.total) < inspCount,
+      `GET /api/inspecciones?id_usuario=3 filtra por operador (${bodyByOperador.total} registros)`
+    );
+
+    const respByDesv = await fetch(
+      `${informesBaseUrl}/api/inspecciones?desviacion_min=1&desviacion_max=3&limit=50`,
+      { headers: adminHeaders }
+    );
+    const bodyByDesv = await respByDesv.json();
+    const todosEnRangoDesv =
+      Array.isArray(bodyByDesv.inspecciones) &&
+      bodyByDesv.inspecciones.every((row) => {
+        if (row.limite_minimo === null || row.limite_maximo === null) return false;
+        const centro = (Number(row.limite_minimo) + Number(row.limite_maximo)) / 2;
+        const desv = Math.abs(Number(row.angulo) - centro);
+        return desv >= 1 - 1e-9 && desv <= 3 + 1e-9;
+      });
+    assert(
+      respByDesv.status === 200 && todosEnRangoDesv && Number(bodyByDesv.total) >= 0,
+      `GET /api/inspecciones?desviacion_min=1&desviacion_max=3 filtra por desviación angular (${bodyByDesv.total} registros)`
+    );
+
+    const respBadDesvRange = await fetch(
+      `${informesBaseUrl}/api/inspecciones?desviacion_min=5&desviacion_max=1`,
+      { headers: adminHeaders }
+    );
+    const bodyBadDesvRange = await respBadDesvRange.json();
+    assert(
+      respBadDesvRange.status === 400 && Boolean(bodyBadDesvRange.error),
+      'GET /api/inspecciones retorna HTTP 400 cuando desviacion_min > desviacion_max'
+    );
+
+    const respBadUsuario = await fetch(
+      `${informesBaseUrl}/api/inspecciones?id_usuario=abc`,
+      { headers: adminHeaders }
+    );
+    const bodyBadUsuario = await respBadUsuario.json();
+    assert(
+      respBadUsuario.status === 400 && Boolean(bodyBadUsuario.error),
+      'GET /api/inspecciones retorna HTTP 400 cuando id_usuario no es numérico'
+    );
+  } finally {
+    for (const id of tempAuditIds) {
+      if (id !== undefined && id !== null) {
+        await run('DELETE FROM AUDITORIA WHERE id = ?;', [id]);
+      }
+    }
+    await new Promise((resolve) => informesTestServer.close(resolve));
   }
 
   const suiteEndNs = process.hrtime.bigint();

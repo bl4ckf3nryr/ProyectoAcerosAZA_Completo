@@ -50,15 +50,22 @@ export function SupervisorHistoricoView() {
   const [loadingSummary, setLoadingSummary] = useState(true);
 
   const [lotes, setLotes] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [operadores, setOperadores] = useState([]);
   const [recetas, setRecetas] = useState([]);
   const [turnos, setTurnos] = useState([]);
 
   const [filtroFechaDesde, setFiltroFechaDesde] = useState('');
   const [filtroFechaHasta, setFiltroFechaHasta] = useState('');
   const [filtroLote, setFiltroLote] = useState('');
+  const [filtroBatch, setFiltroBatch] = useState('');
+  const [filtroOperador, setFiltroOperador] = useState('');
   const [filtroReceta, setFiltroReceta] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
   const [filtroTurno, setFiltroTurno] = useState('');
+  const [filtroDesviacionMin, setFiltroDesviacionMin] = useState('');
+  const [filtroDesviacionMax, setFiltroDesviacionMax] = useState('');
+  const [filterError, setFilterError] = useState('');
   const [sortBy, setSortBy] = useState('fecha_hora');
   const [sortOrder, setSortOrder] = useState('DESC');
 
@@ -74,6 +81,8 @@ export function SupervisorHistoricoView() {
       try {
         const res = await api.getFiltrosMeta();
         setLotes(res.lotes || []);
+        setBatches(res.batches || []);
+        setOperadores(res.operadores || []);
         setRecetas(res.recetas || []);
         setTurnos(res.turnos || []);
       } catch (err) {
@@ -83,14 +92,44 @@ export function SupervisorHistoricoView() {
     loadMeta();
   }, []);
 
+  // Nota de modelo DER (8 tablas): `tipo_acero` y `espesor` no existen en RECETA, LOTE, BATCH ni INSPECCION.
+  // Se utiliza `id_receta` (RECETA.nombre_receta) como proxy funcional en los filtros.
   const buildFilterParams = () => ({
     fecha_desde: filtroFechaDesde || undefined,
     fecha_hasta: filtroFechaHasta || undefined,
     id_lote: filtroLote || undefined,
+    id_batch: filtroBatch || undefined,
+    id_usuario: filtroOperador || undefined,
     id_receta: filtroReceta || undefined,
     estado: filtroEstado || undefined,
     id_turno: filtroTurno || undefined,
+    desviacion_min: filtroDesviacionMin !== '' ? filtroDesviacionMin : undefined,
+    desviacion_max: filtroDesviacionMax !== '' ? filtroDesviacionMax : undefined,
   });
+
+  const validateFilters = () => {
+    if (filtroFechaDesde && filtroFechaHasta && filtroFechaDesde > filtroFechaHasta) {
+      return 'La fecha "Desde" no puede ser posterior a la fecha "Hasta".';
+    }
+    if (filtroDesviacionMin !== '' && filtroDesviacionMax !== '') {
+      const minVal = Number(filtroDesviacionMin);
+      const maxVal = Number(filtroDesviacionMax);
+      if (Number.isFinite(minVal) && Number.isFinite(maxVal) && minVal > maxVal) {
+        return 'La desviación angular mínima no puede ser mayor que la máxima.';
+      }
+    }
+    if (filtroDesviacionMin !== '' && Number(filtroDesviacionMin) < 0) {
+      return 'La desviación angular mínima debe ser mayor o igual a 0.';
+    }
+    if (filtroDesviacionMax !== '' && Number(filtroDesviacionMax) < 0) {
+      return 'La desviación angular máxima debe ser mayor o igual a 0.';
+    }
+    return '';
+  };
+
+  const batchesDisponibles = filtroLote
+    ? batches.filter((b) => String(b.id_lote) === String(filtroLote))
+    : batches;
 
   const cargarResumen = async () => {
     setLoadingSummary(true);
@@ -112,6 +151,13 @@ export function SupervisorHistoricoView() {
   };
 
   const cargarHistorico = async () => {
+    const validationMsg = validateFilters();
+    if (validationMsg) {
+      setFilterError(validationMsg);
+      setLoading(false);
+      return;
+    }
+    setFilterError('');
     setLoading(true);
     try {
       const res = await api.getHistorico({
@@ -127,6 +173,7 @@ export function SupervisorHistoricoView() {
       setTotalPaginas(res.total_paginas || 1);
     } catch (err) {
       console.error('[HISTORICO] Error al consultar datos:', err);
+      setFilterError(err.message || 'Error al consultar histórico con los filtros indicados.');
     } finally {
       setLoading(false);
     }
@@ -138,15 +185,35 @@ export function SupervisorHistoricoView() {
 
   useEffect(() => {
     cargarHistorico();
-  }, [pagina, limite, filtroFechaDesde, filtroFechaHasta, filtroLote, filtroReceta, filtroEstado, filtroTurno, sortBy, sortOrder]);
+  }, [
+    pagina,
+    limite,
+    filtroFechaDesde,
+    filtroFechaHasta,
+    filtroLote,
+    filtroBatch,
+    filtroOperador,
+    filtroReceta,
+    filtroEstado,
+    filtroTurno,
+    filtroDesviacionMin,
+    filtroDesviacionMax,
+    sortBy,
+    sortOrder,
+  ]);
 
   const limpiarFiltros = () => {
     setFiltroFechaDesde('');
     setFiltroFechaHasta('');
     setFiltroLote('');
+    setFiltroBatch('');
+    setFiltroOperador('');
     setFiltroReceta('');
     setFiltroEstado('');
     setFiltroTurno('');
+    setFiltroDesviacionMin('');
+    setFiltroDesviacionMax('');
+    setFilterError('');
     setPagina(1);
   };
 
@@ -237,6 +304,7 @@ export function SupervisorHistoricoView() {
         'Estado',
         'Lote',
         'Batch',
+        'Operador',
         'Receta',
         'Límite Mínimo',
         'Límite Máximo',
@@ -251,6 +319,7 @@ export function SupervisorHistoricoView() {
         i.estado,
         i.lote_correlativo,
         i.batch_correlativo,
+        i.operador_nombre || '',
         `"${i.nombre_receta || 'Sin Receta'}"`,
         i.limite_minimo ?? '',
         i.limite_maximo ?? '',
@@ -474,7 +543,7 @@ export function SupervisorHistoricoView() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Fecha Desde</label>
             <input
@@ -496,15 +565,55 @@ export function SupervisorHistoricoView() {
           </div>
 
           <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Operador</label>
+            <select
+              value={filtroOperador}
+              onChange={(e) => { setFiltroOperador(e.target.value); setPagina(1); }}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+            >
+              <option value="">Todos los operadores ({operadores.length})</option>
+              {operadores.map((op) => (
+                <option key={op.id_usuario} value={op.id_usuario}>
+                  {op.nombre_usuario}{op.apellido ? ` ${op.apellido}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Lote</label>
             <select
               value={filtroLote}
-              onChange={(e) => { setFiltroLote(e.target.value); setPagina(1); }}
+              onChange={(e) => {
+                const nextLote = e.target.value;
+                setFiltroLote(nextLote);
+                if (nextLote && filtroBatch) {
+                  const pertenece = batches.some(
+                    (b) => String(b.id_batch) === String(filtroBatch) && String(b.id_lote) === String(nextLote)
+                  );
+                  if (!pertenece) setFiltroBatch('');
+                }
+                setPagina(1);
+              }}
               className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
             >
               <option value="">Todos los lotes ({lotes.length})</option>
               {lotes.map(l => (
                 <option key={l.id_lote} value={l.id_lote}>{l.correlativo}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Batch</label>
+            <select
+              value={filtroBatch}
+              onChange={(e) => { setFiltroBatch(e.target.value); setPagina(1); }}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+            >
+              <option value="">Todos los batches ({batchesDisponibles.length})</option>
+              {batchesDisponibles.map((b) => (
+                <option key={b.id_batch} value={b.id_batch}>{b.correlativo}</option>
               ))}
             </select>
           </div>
@@ -553,7 +662,43 @@ export function SupervisorHistoricoView() {
               ))}
             </select>
           </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+              Desviación Angular Mín. (°)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              placeholder="Ej: 0.5"
+              value={filtroDesviacionMin}
+              onChange={(e) => { setFiltroDesviacionMin(e.target.value); setPagina(1); }}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+              Desviación Angular Máx. (°)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              placeholder="Ej: 3.0"
+              value={filtroDesviacionMax}
+              onChange={(e) => { setFiltroDesviacionMax(e.target.value); setPagina(1); }}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 focus:outline-hidden focus:border-orange-500"
+            />
+          </div>
         </div>
+
+        {filterError && (
+          <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+            {filterError}
+          </div>
+        )}
 
         <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800">
           <span>Total registros filtrados: <strong className="text-slate-900 dark:text-white font-mono tabular-nums">{total}</strong></span>
@@ -613,7 +758,9 @@ export function SupervisorHistoricoView() {
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="font-semibold text-slate-900 dark:text-slate-200">{row.lote_correlativo}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Turno {row.turno_nombre}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Turno {row.turno_nombre}{row.operador_nombre ? ` · Op: ${row.operador_nombre}` : ''}
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
                       {row.batch_correlativo}

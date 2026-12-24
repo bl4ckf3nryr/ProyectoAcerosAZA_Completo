@@ -57,6 +57,116 @@ inspeccionesRouter.get('/ultimo', async (_req, res) => {
   }
 });
 
+const ESTADOS_VALIDOS = new Set(['aprobado', 'rechazado', 'sin receta']);
+
+/**
+ * Valida una fecha ISO 8601 (YYYY-MM-DD o fecha-hora completa) y la normaliza a ISO UTC.
+ * Retorna { value, error }.
+ */
+function parseIsoDateParam(rawValue, label, isEndDate = false) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') {
+    return { value: null, error: null };
+  }
+
+  if (typeof rawValue !== 'string') {
+    return {
+      value: null,
+      error: `El parámetro "${label}" debe ser una fecha ISO 8601 válida (ej. YYYY-MM-DD o YYYY-MM-DDTHH:mm:ssZ).`,
+    };
+  }
+
+  const trimmed = rawValue.trim();
+  if (!trimmed) {
+    return { value: null, error: null };
+  }
+
+  const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const checkDate = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      checkDate.getUTCFullYear() !== year ||
+      checkDate.getUTCMonth() + 1 !== month ||
+      checkDate.getUTCDate() !== day
+    ) {
+      return {
+        value: null,
+        error: `La fecha "${label}" (${trimmed}) no es una fecha de calendario válida.`,
+      };
+    }
+
+    const suffix = isEndDate ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+    return { value: `${trimmed}${suffix}`, error: null };
+  }
+
+  const dateTimeMatch = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/
+  );
+  if (!dateTimeMatch) {
+    return {
+      value: null,
+      error: `El parámetro "${label}" (${trimmed}) no tiene un formato ISO 8601 válido.`,
+    };
+  }
+
+  const year = Number(dateTimeMatch[1]);
+  const month = Number(dateTimeMatch[2]);
+  const day = Number(dateTimeMatch[3]);
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() + 1 !== month ||
+    calendarCheck.getUTCDate() !== day
+  ) {
+    return {
+      value: null,
+      error: `La fecha "${label}" (${trimmed}) no es una fecha de calendario válida.`,
+    };
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      value: null,
+      error: `La fecha "${label}" (${trimmed}) no es válida.`,
+    };
+  }
+
+  return { value: parsed.toISOString(), error: null };
+}
+
+function parsePositiveIntParam(rawValue, label) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return { value: null, error: null };
+  }
+  const str = String(rawValue).trim();
+  if (!/^\d+$/.test(str) || Number(str) <= 0) {
+    return {
+      value: null,
+      error: `El parámetro "${label}" debe ser un número entero positivo.`,
+    };
+  }
+  return { value: Number(str), error: null };
+}
+
+function parseNonNegativeNumberParam(rawValue, label) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return { value: null, error: null };
+  }
+  const str = String(rawValue).trim();
+  const num = Number(str);
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      value: null,
+      error: `El parámetro "${label}" debe ser un número mayor o igual a 0.`,
+    };
+  }
+  return { value: num, error: null };
+}
+
 /**
  * GET /api/inspecciones/meta/filtros
  * Retorna opciones para los filtros de la vista Supervisor
@@ -66,9 +176,17 @@ inspeccionesRouter.get('/meta/filtros', async (_req, res) => {
     const lotes = await query(`SELECT id_lote, correlativo FROM LOTE ORDER BY id_lote DESC;`);
     const recetas = await query(`SELECT id_receta, nombre_receta, limite_minimo, limite_maximo, vigente_hasta FROM RECETA ORDER BY id_receta ASC;`);
     const turnos = await query(`SELECT id_turno, nombre FROM TURNO ORDER BY id_turno ASC;`);
+    const operadores = await query(
+      `SELECT id_usuario, nombre_usuario, apellido FROM USUARIO WHERE id_rol = 3 ORDER BY id_usuario ASC;`
+    );
+    const batches = await query(
+      `SELECT id_batch, id_lote, correlativo FROM BATCH ORDER BY id_lote DESC, id_batch ASC;`
+    );
     
     res.json({
       lotes,
+      batches,
+      operadores,
       recetas,
       turnos,
       estados: ['aprobado', 'rechazado', 'sin receta']
@@ -80,7 +198,16 @@ inspeccionesRouter.get('/meta/filtros', async (_req, res) => {
 
 /**
  * GET /api/inspecciones
- * CU4: Consultar histórico de inspecciones con filtros combinables y paginación
+ * CU4: Consultar histórico de inspecciones con filtros combinables y paginación.
+ *
+ * Filtros soportados:
+ * - fecha_desde, fecha_hasta (ISO 8601)
+ * - id_lote, id_batch, id_turno, id_receta ('null'|'0' para sin receta), estado
+ * - id_usuario / operador (filtra por l.id_usuario)
+ * - desviacion_min, desviacion_max (|angulo - (limite_minimo + limite_maximo) / 2|)
+ *
+ * Nota de modelo DER (8 tablas): No existen columnas `tipo_acero` ni `espesor`
+ * en RECETA, LOTE, BATCH ni INSPECCION; como proxy funcional se utiliza `RECETA.nombre_receta`.
  */
 inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
   try {
@@ -88,9 +215,14 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
       fecha_desde,
       fecha_hasta,
       id_lote,
+      id_batch,
       id_receta,
+      id_usuario,
+      operador,
       estado,
       id_turno,
+      desviacion_min,
+      desviacion_max,
       page = '1',
       limit = '20',
       sort_by = 'fecha_hora',
@@ -101,36 +233,139 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const offset = (pageNum - 1) * limitNum;
 
+    const parsedDesde = parseIsoDateParam(fecha_desde, 'fecha_desde', false);
+    if (parsedDesde.error) {
+      res.status(400).json({ error: parsedDesde.error });
+      return;
+    }
+
+    const parsedHasta = parseIsoDateParam(fecha_hasta, 'fecha_hasta', true);
+    if (parsedHasta.error) {
+      res.status(400).json({ error: parsedHasta.error });
+      return;
+    }
+
+    if (
+      parsedDesde.value &&
+      parsedHasta.value &&
+      new Date(parsedDesde.value).getTime() > new Date(parsedHasta.value).getTime()
+    ) {
+      res.status(400).json({
+        error: 'La fecha "fecha_desde" no puede ser posterior a "fecha_hasta".',
+      });
+      return;
+    }
+
+    const parsedLote = parsePositiveIntParam(id_lote, 'id_lote');
+    if (parsedLote.error) {
+      res.status(400).json({ error: parsedLote.error });
+      return;
+    }
+
+    const parsedBatch = parsePositiveIntParam(id_batch, 'id_batch');
+    if (parsedBatch.error) {
+      res.status(400).json({ error: parsedBatch.error });
+      return;
+    }
+
+    const rawUsuario = id_usuario !== undefined && String(id_usuario).trim() !== '' ? id_usuario : operador;
+    const parsedUsuario = parsePositiveIntParam(rawUsuario, id_usuario !== undefined ? 'id_usuario' : 'operador');
+    if (parsedUsuario.error) {
+      res.status(400).json({ error: parsedUsuario.error });
+      return;
+    }
+
+    const parsedTurno = parsePositiveIntParam(id_turno, 'id_turno');
+    if (parsedTurno.error) {
+      res.status(400).json({ error: parsedTurno.error });
+      return;
+    }
+
+    const parsedDesvMin = parseNonNegativeNumberParam(desviacion_min, 'desviacion_min');
+    if (parsedDesvMin.error) {
+      res.status(400).json({ error: parsedDesvMin.error });
+      return;
+    }
+
+    const parsedDesvMax = parseNonNegativeNumberParam(desviacion_max, 'desviacion_max');
+    if (parsedDesvMax.error) {
+      res.status(400).json({ error: parsedDesvMax.error });
+      return;
+    }
+
+    if (
+      parsedDesvMin.value !== null &&
+      parsedDesvMax.value !== null &&
+      parsedDesvMin.value > parsedDesvMax.value
+    ) {
+      res.status(400).json({
+        error: 'El valor de "desviacion_min" no puede ser mayor que "desviacion_max".',
+      });
+      return;
+    }
+
     const conditions = [];
     const params = [];
 
-    if (fecha_desde) {
+    if (parsedDesde.value) {
       conditions.push(`datetime(i.fecha_hora) >= datetime(?)`);
-      params.push(fecha_desde);
+      params.push(parsedDesde.value);
     }
-    if (fecha_hasta) {
+    if (parsedHasta.value) {
       conditions.push(`datetime(i.fecha_hora) <= datetime(?)`);
-      params.push(fecha_hasta);
+      params.push(parsedHasta.value);
     }
-    if (id_lote) {
+    if (parsedLote.value !== null) {
       conditions.push(`i.id_lote = ?`);
-      params.push(Number(id_lote));
+      params.push(parsedLote.value);
     }
-    if (id_receta) {
-      if (id_receta === 'null' || id_receta === '0') {
+    if (parsedBatch.value !== null) {
+      conditions.push(`i.id_batch = ?`);
+      params.push(parsedBatch.value);
+    }
+    if (parsedUsuario.value !== null) {
+      conditions.push(`l.id_usuario = ?`);
+      params.push(parsedUsuario.value);
+    }
+    if (id_receta !== undefined && id_receta !== null && String(id_receta).trim() !== '') {
+      const recetaStr = String(id_receta).trim();
+      if (recetaStr === 'null' || recetaStr === '0') {
         conditions.push(`i.id_receta IS NULL`);
       } else {
+        const parsedReceta = parsePositiveIntParam(recetaStr, 'id_receta');
+        if (parsedReceta.error) {
+          res.status(400).json({ error: parsedReceta.error });
+          return;
+        }
         conditions.push(`i.id_receta = ?`);
-        params.push(Number(id_receta));
+        params.push(parsedReceta.value);
       }
     }
-    if (estado) {
+    if (estado !== undefined && estado !== null && String(estado).trim() !== '') {
+      const estadoNorm = String(estado).trim().toLowerCase();
+      if (!ESTADOS_VALIDOS.has(estadoNorm)) {
+        res.status(400).json({
+          error: 'El parámetro "estado" debe ser uno de: aprobado, rechazado, sin receta.',
+        });
+        return;
+      }
       conditions.push(`i.estado = ?`);
-      params.push(estado);
+      params.push(estadoNorm);
     }
-    if (id_turno) {
+    if (parsedTurno.value !== null) {
       conditions.push(`l.id_turno = ?`);
-      params.push(Number(id_turno));
+      params.push(parsedTurno.value);
+    }
+    if (parsedDesvMin.value !== null || parsedDesvMax.value !== null) {
+      conditions.push(`r.id_receta IS NOT NULL AND r.limite_minimo IS NOT NULL AND r.limite_maximo IS NOT NULL`);
+      if (parsedDesvMin.value !== null) {
+        conditions.push(`ABS(i.angulo - ((r.limite_minimo + r.limite_maximo) / 2.0)) >= ?`);
+        params.push(parsedDesvMin.value);
+      }
+      if (parsedDesvMax.value !== null) {
+        conditions.push(`ABS(i.angulo - ((r.limite_minimo + r.limite_maximo) / 2.0)) <= ?`);
+        params.push(parsedDesvMax.value);
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -148,6 +383,7 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
       SELECT COUNT(*) as total
       FROM INSPECCION i
       JOIN LOTE l ON i.id_lote = l.id_lote
+      LEFT JOIN RECETA r ON i.id_receta = r.id_receta
       ${whereClause};
     `;
     const countRes = await queryOne(countSql, params);
@@ -161,6 +397,8 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
         i.fecha_hora,
         i.id_lote,
         l.correlativo AS lote_correlativo,
+        l.id_usuario,
+        u.nombre_usuario AS operador_nombre,
         i.id_batch,
         b.correlativo AS batch_correlativo,
         i.id_receta,
@@ -172,6 +410,7 @@ inspeccionesRouter.get('/', authenticateJWT, async (req, res) => {
         (SELECT COUNT(*) FROM OBSERVACION o WHERE o.id_inspeccion = i.id_inspeccion) AS total_observaciones
       FROM INSPECCION i
       JOIN LOTE l ON i.id_lote = l.id_lote
+      LEFT JOIN USUARIO u ON l.id_usuario = u.id_usuario
       JOIN BATCH b ON i.id_batch = b.id_batch
       JOIN TURNO t ON l.id_turno = t.id_turno
       LEFT JOIN RECETA r ON i.id_receta = r.id_receta
