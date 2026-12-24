@@ -1,8 +1,21 @@
 import { createClient } from '@libsql/client';
-import { DB_PATH, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN } from './env.js';
+import {
+  DB_PATH,
+  TURSO_DATABASE_URL,
+  TURSO_AUTH_TOKEN,
+  TURSO_DATABASE_URL_DEV,
+  TURSO_AUTH_TOKEN_DEV,
+  TURSO_DATABASE_URL_TEST,
+  TURSO_AUTH_TOKEN_TEST,
+} from './env.js';
 
 let client = null;
 let initPromise = null;
+let usingRemote = false;
+
+export function isUsingRemoteDb() {
+  return usingRemote;
+}
 
 /**
  * Esquema DDL base completo (8 tablas del DER + AUDITORIA + índices).
@@ -112,21 +125,62 @@ CREATE INDEX IF NOT EXISTS idx_auditoria_fecha ON AUDITORIA (fecha_hora DESC);
 CREATE INDEX IF NOT EXISTS idx_auditoria_tabla ON AUDITORIA (tabla_afectada, registro_id);
 `;
 
+/**
+ * Resuelve la URL y el token de Turso según process.env.NODE_ENV:
+ * - development -> TURSO_DATABASE_URL_DEV / TURSO_AUTH_TOKEN_DEV
+ * - test        -> TURSO_DATABASE_URL_TEST / TURSO_AUTH_TOKEN_TEST
+ * - production (o cualquier otro) -> TURSO_DATABASE_URL / TURSO_AUTH_TOKEN
+ *
+ * Si las variables específicas del ambiente no están definidas, hace fallback a
+ * TURSO_DATABASE_URL / TURSO_AUTH_TOKEN y emite una advertencia por consola.
+ */
+export function resolveTursoCredentials() {
+  const nodeEnv = (process.env.NODE_ENV || 'development').trim().toLowerCase();
+  const fallbackUrl = (process.env.TURSO_DATABASE_URL || TURSO_DATABASE_URL || '').trim();
+  const fallbackToken = (process.env.TURSO_AUTH_TOKEN || TURSO_AUTH_TOKEN || '').trim();
+
+  if (nodeEnv === 'development') {
+    const devUrl = (process.env.TURSO_DATABASE_URL_DEV || TURSO_DATABASE_URL_DEV || '').trim();
+    const devToken = (process.env.TURSO_AUTH_TOKEN_DEV || TURSO_AUTH_TOKEN_DEV || '').trim();
+    if (devUrl && (devToken || devUrl.startsWith('file:'))) {
+      return { url: devUrl, authToken: devToken, envLabel: 'development', usedFallback: false };
+    }
+    console.warn(
+      '[DB] Variables TURSO_DATABASE_URL_DEV/TURSO_AUTH_TOKEN_DEV no definidas para NODE_ENV=development. Usando fallback a TURSO_DATABASE_URL/TURSO_AUTH_TOKEN.'
+    );
+    return { url: fallbackUrl, authToken: fallbackToken, envLabel: 'development', usedFallback: true };
+  }
+
+  if (nodeEnv === 'test') {
+    const testUrl = (process.env.TURSO_DATABASE_URL_TEST || TURSO_DATABASE_URL_TEST || '').trim();
+    const testToken = (process.env.TURSO_AUTH_TOKEN_TEST || TURSO_AUTH_TOKEN_TEST || '').trim();
+    if (testUrl && (testToken || testUrl.startsWith('file:'))) {
+      return { url: testUrl, authToken: testToken, envLabel: 'test', usedFallback: false };
+    }
+    console.warn(
+      '[DB] Variables TURSO_DATABASE_URL_TEST/TURSO_AUTH_TOKEN_TEST no definidas para NODE_ENV=test. Usando fallback a TURSO_DATABASE_URL/TURSO_AUTH_TOKEN.'
+    );
+    return { url: fallbackUrl, authToken: fallbackToken, envLabel: 'test', usedFallback: true };
+  }
+
+  // production o cualquier otro ambiente
+  return { url: fallbackUrl, authToken: fallbackToken, envLabel: nodeEnv, usedFallback: false };
+}
+
 function buildClientConfig() {
-  const remoteUrl = (TURSO_DATABASE_URL || '').trim();
-  const authToken = (TURSO_AUTH_TOKEN || '').trim();
+  const { url: remoteUrl, authToken, envLabel, usedFallback } = resolveTursoCredentials();
 
   if (remoteUrl) {
     const config = { url: remoteUrl };
     if (authToken) {
       config.authToken = authToken;
     }
-    return { config, isRemote: true };
+    return { config, isRemote: true, envLabel, usedFallback };
   }
 
-  // Respaldo para desarrollo local cuando TURSO_DATABASE_URL no está configurada
+  // Respaldo para desarrollo local cuando no hay URL de Turso configurada
   const localUrl = `file:${DB_PATH}`;
-  return { config: { url: localUrl }, isRemote: false };
+  return { config: { url: localUrl }, isRemote: false, envLabel, usedFallback };
 }
 
 function sanitizeArgs(params = []) {
@@ -231,14 +285,35 @@ export async function getDb() {
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
-    const { config, isRemote } = buildClientConfig();
-    const instance = createClient(config);
+    const { config, isRemote, envLabel, usedFallback } = buildClientConfig();
+    let instance = createClient(config);
+    let activeRemote = isRemote;
 
     if (isRemote) {
-      console.log(`[DB] Conectado a Turso LibSQL (${config.url}).`);
-    } else {
-      console.log(`[DB] Conectado a LibSQL local (${config.url}).`);
+      try {
+        await instance.execute('SELECT 1;');
+        console.log(
+          `[DB] Conectado a Turso LibSQL [ambiente: ${envLabel}${usedFallback ? ' (fallback)' : ''}] (${config.url}).`
+        );
+      } catch (err) {
+        console.warn(
+          `[DB] No se pudo operar con Turso LibSQL remoto (${err?.message || err}). Cambiando a SQLite local (file:${DB_PATH}).`
+        );
+        try {
+          instance.close();
+        } catch {
+          // Ignorar error de cierre al cambiar a respaldo local
+        }
+        instance = createClient({ url: `file:${DB_PATH}` });
+        activeRemote = false;
+      }
     }
+
+    if (!activeRemote) {
+      console.log(`[DB] Conectado a LibSQL local [ambiente: ${envLabel}] (file:${DB_PATH}).`);
+    }
+
+    usingRemote = activeRemote;
 
     try {
       await instance.execute('PRAGMA foreign_keys = ON;');
