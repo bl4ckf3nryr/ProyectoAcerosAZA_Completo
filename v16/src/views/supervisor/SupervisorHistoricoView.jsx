@@ -26,7 +26,11 @@ import {
   CheckCircle2,
   XCircle,
   Percent,
-  BarChart3
+  BarChart3,
+  FileSpreadsheet,
+  FileText,
+  ChevronDown,
+  Loader2
 } from 'lucide-react';
 
 export function SupervisorHistoricoView() {
@@ -39,6 +43,8 @@ export function SupervisorHistoricoView() {
   const [totalPaginas, setTotalPaginas] = useState(1);
   const [limite, setLimite] = useState(20);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const [summaryKpis, setSummaryKpis] = useState({
     total_inspecciones: 0,
@@ -261,6 +267,43 @@ export function SupervisorHistoricoView() {
     }
   };
 
+  const handleExportarFormato = async (formato) => {
+    setExportMenuOpen(false);
+    if (exportingFormat) return;
+
+    const validationMsg = validateFilters();
+    if (validationMsg) {
+      setFilterError(validationMsg);
+      return;
+    }
+
+    setExportingFormat(formato);
+    setFilterError('');
+    try {
+      const blob = await api.exportarHistorico(formato, {
+        ...buildFilterParams(),
+        sort_by: sortBy,
+        order: sortOrder,
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute(
+        'download',
+        `historico_trefilado_${new Date().toISOString().slice(0, 10)}.${formato}`
+      );
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(`[HISTORICO] Error al exportar ${formato.toUpperCase()}:`, err);
+      setFilterError(err.message || `No se pudo generar el archivo ${formato.toUpperCase()}.`);
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   const exportarCSV = async () => {
     if (total === 0 && inspecciones.length === 0) return;
 
@@ -396,16 +439,72 @@ export function SupervisorHistoricoView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 relative">
           <button
             type="button"
             onClick={exportarCSV}
-            disabled={(total === 0 && inspecciones.length === 0) || exportingCsv}
+            disabled={(total === 0 && inspecciones.length === 0) || exportingCsv || Boolean(exportingFormat)}
             className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Download size={14} />
             <span>{exportingCsv ? 'Exportando...' : 'Exportar CSV'}</span>
           </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              disabled={(total === 0 && inspecciones.length === 0) || exportingCsv || Boolean(exportingFormat)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm shadow-emerald-600/20 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {exportingFormat ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              <span>
+                {exportingFormat
+                  ? `Generando ${exportingFormat.toUpperCase()}...`
+                  : 'Exportar'}
+              </span>
+              <ChevronDown size={13} />
+            </button>
+
+            {exportMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setExportMenuOpen(false)}
+                />
+                <div className="absolute right-0 mt-1.5 w-44 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => handleExportarFormato('csv')}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download size={14} className="text-slate-500" />
+                    <span>CSV (.csv)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportarFormato('xlsx')}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileSpreadsheet size={14} className="text-emerald-600 dark:text-emerald-400" />
+                    <span>Excel (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportarFormato('pdf')}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileText size={14} className="text-rose-600 dark:text-rose-400" />
+                    <span>PDF (.pdf)</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 

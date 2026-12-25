@@ -1,26 +1,18 @@
 import { Router } from 'express';
 import { query } from '../../config/db.js';
 import { authenticateJWT, requireRole } from '../../shared/middlewares/auth.middleware.js';
+import {
+  buildCsvBuffer,
+  buildExcelBuffer,
+  buildPdfBuffer,
+  parseExportFormat,
+  sendExportResponse,
+} from '../../shared/helpers/exportHelper.js';
 
 export const auditoriaRouter = Router();
 
 const ACCIONES_VALIDAS = new Set(['CREAR', 'EDITAR', 'DESHABILITAR']);
 const TABLAS_VALIDAS = new Set(['USUARIO', 'RECETA']);
-
-/**
- * Escapa un valor para formato CSV estándar (RFC 4180) y neutraliza inyección de fórmulas.
- */
-function escapeCsvCell(value) {
-  if (value === null || value === undefined) return '';
-  let str = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(str)) {
-    str = `'${str}`;
-  }
-  if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 /**
  * Valida una fecha ISO 8601 (YYYY-MM-DD o fecha-hora completa) y la normaliza a ISO UTC.
@@ -105,15 +97,23 @@ function parseIsoDateParam(rawValue, label, isEndDate = false) {
 
 /**
  * GET /api/admin/auditoria/exportar
- * Genera y descarga el informe de gestión CRUD en formato CSV (solo Administrador).
- * Query params opcionales: usuario_id, accion, tabla_afectada, desde, hasta.
+ * Genera y descarga el informe de gestión CRUD en formato CSV (por defecto), Excel (.xlsx) o PDF.
+ * Solo Administrador.
+ * Query params opcionales: format (csv|xlsx|pdf), usuario_id, accion, tabla_afectada, desde, hasta.
  */
 auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), async (req, res) => {
   try {
-    const { usuario_id, accion, tabla_afectada, desde, hasta } = req.query;
+    const { format, usuario_id, accion, tabla_afectada, desde, hasta } = req.query;
+
+    const parsedFormat = parseExportFormat(format);
+    if (parsedFormat.error) {
+      res.status(400).json({ error: parsedFormat.error });
+      return;
+    }
 
     const conditions = [];
     const params = [];
+    const filtrosResumen = [];
 
     if (usuario_id !== undefined && usuario_id !== null && String(usuario_id).trim() !== '') {
       const usuarioIdStr = String(usuario_id).trim();
@@ -123,6 +123,7 @@ auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), 
       }
       conditions.push('a.usuario_id = ?');
       params.push(Number(usuarioIdStr));
+      filtrosResumen.push(`Usuario ID: ${usuarioIdStr}`);
     }
 
     if (accion !== undefined && accion !== null && String(accion).trim() !== '') {
@@ -135,6 +136,7 @@ auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), 
       }
       conditions.push('a.accion = ?');
       params.push(accionNorm);
+      filtrosResumen.push(`Acción: ${accionNorm}`);
     }
 
     if (tabla_afectada !== undefined && tabla_afectada !== null && String(tabla_afectada).trim() !== '') {
@@ -147,6 +149,7 @@ auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), 
       }
       conditions.push('a.tabla_afectada = ?');
       params.push(tablaNorm);
+      filtrosResumen.push(`Tabla: ${tablaNorm}`);
     }
 
     const parsedDesde = parseIsoDateParam(desde, 'desde', false);
@@ -175,11 +178,13 @@ auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), 
     if (parsedDesde.value) {
       conditions.push('datetime(a.fecha_hora) >= datetime(?)');
       params.push(parsedDesde.value);
+      filtrosResumen.push(`Desde: ${String(desde).trim()}`);
     }
 
     if (parsedHasta.value) {
       conditions.push('datetime(a.fecha_hora) <= datetime(?)');
       params.push(parsedHasta.value);
+      filtrosResumen.push(`Hasta: ${String(hasta).trim()}`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -203,44 +208,57 @@ auditoriaRouter.get('/exportar', authenticateJWT, requireRole('Administrador'), 
       params
     );
 
-    const headers = [
-      'ID',
-      'Fecha/Hora',
-      'Usuario',
-      'Acción',
-      'Tabla Afectada',
-      'ID Registro',
-      'Detalles',
+    const rowsObj = registros.map((row) => ({
+      id: row.id,
+      fecha_hora: row.fecha_hora,
+      usuario: row.nombre_usuario
+        ? `${row.nombre_usuario}${row.apellido ? ` ${row.apellido}` : ''}`
+        : 'Sistema',
+      accion: row.accion,
+      tabla_afectada: row.tabla_afectada,
+      registro_id: row.registro_id ?? '',
+      detalles: row.detalles ?? '',
+    }));
+
+    const columns = [
+      { header: 'ID', key: 'id', width: 8, pdfWidth: 6, align: 'right' },
+      { header: 'Fecha/Hora', key: 'fecha_hora', width: 24, pdfWidth: 16 },
+      { header: 'Usuario', key: 'usuario', width: 22, pdfWidth: 14 },
+      { header: 'Acción', key: 'accion', width: 15, pdfWidth: 11 },
+      { header: 'Tabla Afectada', key: 'tabla_afectada', width: 16, pdfWidth: 11 },
+      { header: 'ID Registro', key: 'registro_id', width: 12, pdfWidth: 8, align: 'right' },
+      { header: 'Detalles', key: 'detalles', width: 52, pdfWidth: 34, wrapText: true },
     ];
 
-    const lines = [headers.map(escapeCsvCell).join(',')];
-
-    for (const row of registros) {
-      const nombreUsuario = row.nombre_usuario
-        ? `${row.nombre_usuario}${row.apellido ? ` ${row.apellido}` : ''}`
-        : 'Sistema';
-
-      const csvRow = [
-        row.id,
-        row.fecha_hora,
-        nombreUsuario,
-        row.accion,
-        row.tabla_afectada,
-        row.registro_id ?? '',
-        row.detalles ?? '',
-      ];
-
-      lines.push(csvRow.map(escapeCsvCell).join(','));
+    let buffer;
+    if (parsedFormat.value === 'xlsx') {
+      buffer = await buildExcelBuffer({
+        sheetName: 'Auditoría',
+        columns,
+        rows: rowsObj,
+      });
+    } else if (parsedFormat.value === 'pdf') {
+      buffer = await buildPdfBuffer({
+        title: 'Informe de Auditoría — Aceros AZA',
+        subtitle: 'Registro de operaciones CRUD sobre usuarios y recetas',
+        filtrosResumen,
+        columns,
+        rows: rowsObj,
+      });
+    } else {
+      const csvHeaders = columns.map((c) => c.header);
+      const csvRows = rowsObj.map((r) => columns.map((c) => r[c.key]));
+      buffer = buildCsvBuffer(csvHeaders, csvRows);
     }
 
-    // BOM UTF-8 (\uFEFF) para correcta apertura con tildes en Microsoft Excel
-    const csvContent = '\uFEFF' + lines.join('\r\n');
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="auditoria_crud.csv"');
-    res.status(200).send(Buffer.from(csvContent, 'utf8'));
+    sendExportResponse(res, {
+      format: parsedFormat.value,
+      baseFilename: 'auditoria_crud',
+      buffer,
+      totalRows: rowsObj.length,
+    });
   } catch (err) {
-    console.error('[AUDITORIA] Error al exportar informe CSV:', err);
-    res.status(500).json({ error: 'Error al generar el informe de auditoría en formato CSV' });
+    console.error('[AUDITORIA] Error al exportar informe:', err);
+    res.status(500).json({ error: 'Error al generar el informe de auditoría' });
   }
 });

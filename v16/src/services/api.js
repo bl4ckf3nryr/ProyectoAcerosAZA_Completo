@@ -262,15 +262,48 @@ export const api = {
     }),
 
   // Auditoría (Admin)
-  exportarAuditoriaCsv: async () => {
-    const response = await apiFetch('/admin/auditoria/exportar', {
+  exportarAuditoria: async (formato = 'csv', filtros = {}) => {
+    const query = new URLSearchParams();
+    query.append('format', String(formato || 'csv').toLowerCase());
+    Object.entries(filtros || {}).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && val !== '') {
+        query.append(key, String(val));
+      }
+    });
+
+    const response = await apiFetch(`/admin/auditoria/exportar?${query.toString()}`, {
       method: 'GET',
       skipJsonContentType: true,
     });
 
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || `Error ${response.status} al exportar informe`);
+      throw new Error(data.error || `Error ${response.status} al exportar informe de auditoría`);
+    }
+
+    return response.blob();
+  },
+
+  exportarAuditoriaCsv: async (params = {}) => api.exportarAuditoria('csv', params),
+
+  // Exportación Histórico (Supervisor / Administrador)
+  exportarHistorico: async (formato = 'csv', filtros = {}) => {
+    const query = new URLSearchParams();
+    query.append('format', String(formato || 'csv').toLowerCase());
+    Object.entries(filtros || {}).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && val !== '') {
+        query.append(key, String(val));
+      }
+    });
+
+    const response = await apiFetch(`/inspecciones/exportar?${query.toString()}`, {
+      method: 'GET',
+      skipJsonContentType: true,
+    });
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Error ${response.status} al exportar histórico`);
     }
 
     return response.blob();

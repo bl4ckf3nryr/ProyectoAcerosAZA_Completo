@@ -24,6 +24,7 @@ import { usuariosRouter } from '../backend/modules/usuarios/usuarios.controller.
 import { recetasRouter } from '../backend/modules/recetas/recetas.controller.js';
 import { auditoriaRouter } from '../backend/modules/auditoria/auditoria.controller.js';
 import { inspeccionesRouter } from '../backend/modules/inspecciones/inspecciones.controller.js';
+import ExcelJS from 'exceljs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -793,6 +794,139 @@ async function runTests() {
       }
     }
     await new Promise((resolve) => informesTestServer.close(resolve));
+  }
+
+  // 18. Exportación nativa a Excel (.xlsx) y PDF (v16 - Bloque 5B)
+  console.log('\n[18. Exportación Nativa Excel (.xlsx) y PDF (v16 - Bloque 5B)]');
+  const exportTestApp = express();
+  exportTestApp.use(cookieParser());
+  exportTestApp.use(express.json());
+  exportTestApp.use('/api/admin/auditoria', auditoriaRouter);
+  exportTestApp.use('/api/inspecciones', inspeccionesRouter);
+
+  const exportTestServer = await new Promise((resolve) => {
+    const srv = exportTestApp.listen(0, () => resolve(srv));
+  });
+
+  const tempFormulaAuditIds = [];
+  const formulaMarker = '=SUM(1,2)_TEST_AZA';
+
+  try {
+    const { port } = exportTestServer.address();
+    const exportBaseUrl = `http://127.0.0.1:${port}`;
+    const adminHeaders = { Authorization: `Bearer ${token}` };
+
+    const insFormula = await run(
+      `INSERT INTO AUDITORIA (usuario_id, accion, tabla_afectada, registro_id, detalles, fecha_hora)
+       VALUES (?, 'CREAR', 'RECETA', 99995, ?, ?);`,
+      [1, formulaMarker, new Date().toISOString()]
+    );
+    tempFormulaAuditIds.push(insFormula.lastInsertRowid);
+
+    const respAuditXlsx = await fetch(
+      `${exportBaseUrl}/api/admin/auditoria/exportar?format=xlsx&accion=CREAR`,
+      { headers: adminHeaders }
+    );
+    const xlsxBuf = Buffer.from(await respAuditXlsx.arrayBuffer());
+    const xlsxContentType = respAuditXlsx.headers.get('content-type') || '';
+    const xlsxDisposition = respAuditXlsx.headers.get('content-disposition') || '';
+    assert(
+      respAuditXlsx.status === 200 &&
+        xlsxContentType.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') &&
+        xlsxDisposition.includes('auditoria_crud.xlsx') &&
+        xlsxBuf.length > 500 &&
+        xlsxBuf[0] === 0x50 &&
+        xlsxBuf[1] === 0x4b,
+      `GET /api/admin/auditoria/exportar?format=xlsx devuelve 200 con Content-Type Excel válido (${xlsxBuf.length} bytes)`
+    );
+
+    // Verificar hoja "Auditoría" y neutralización de fórmulas (=SUM...) dentro del .xlsx
+    const parsedWb = new ExcelJS.Workbook();
+    await parsedWb.xlsx.load(xlsxBuf);
+    const auditSheet = parsedWb.getWorksheet('Auditoría');
+    let formulaSanitizedOk = false;
+    if (auditSheet) {
+      auditSheet.eachRow((row) => {
+        const val = row.getCell(7).value;
+        if (val === `'${formulaMarker}`) {
+          formulaSanitizedOk = true;
+        }
+      });
+    }
+    assert(
+      Boolean(auditSheet) && formulaSanitizedOk,
+      'El archivo Excel de auditoría contiene hoja "Auditoría" y sanitiza celdas con fórmulas (=)'
+    );
+
+    const respAuditPdf = await fetch(
+      `${exportBaseUrl}/api/admin/auditoria/exportar?format=pdf&accion=CREAR`,
+      { headers: adminHeaders }
+    );
+    const pdfBuf = Buffer.from(await respAuditPdf.arrayBuffer());
+    const pdfContentType = respAuditPdf.headers.get('content-type') || '';
+    const pdfDisposition = respAuditPdf.headers.get('content-disposition') || '';
+    assert(
+      respAuditPdf.status === 200 &&
+        pdfContentType.includes('application/pdf') &&
+        pdfDisposition.includes('auditoria_crud.pdf') &&
+        pdfBuf.length > 500 &&
+        pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-',
+      `GET /api/admin/auditoria/exportar?format=pdf devuelve 200 con Content-Type PDF válido (${pdfBuf.length} bytes)`
+    );
+
+    const respBadFmt = await fetch(
+      `${exportBaseUrl}/api/admin/auditoria/exportar?format=docx`,
+      { headers: adminHeaders }
+    );
+    assert(
+      respBadFmt.status === 400,
+      'GET /api/admin/auditoria/exportar retorna HTTP 400 con formato no permitido (docx)'
+    );
+
+    // Comparar total de /api/inspecciones?id_usuario=3 contra /api/inspecciones/exportar?format=xlsx&id_usuario=3
+    const respHistCount = await fetch(
+      `${exportBaseUrl}/api/inspecciones?id_usuario=3&limit=1`,
+      { headers: adminHeaders }
+    );
+    const bodyHistCount = await respHistCount.json();
+    const expectedTotalOp3 = Number(bodyHistCount.total || 0);
+
+    const respHistXlsx = await fetch(
+      `${exportBaseUrl}/api/inspecciones/exportar?format=xlsx&id_usuario=3`,
+      { headers: adminHeaders }
+    );
+    const histXlsxBuf = Buffer.from(await respHistXlsx.arrayBuffer());
+    const histXlsxType = respHistXlsx.headers.get('content-type') || '';
+    const histExportRows = Number(respHistXlsx.headers.get('x-export-total-rows') || 0);
+    assert(
+      respHistXlsx.status === 200 &&
+        histXlsxType.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') &&
+        histXlsxBuf.length > 1000 &&
+        histExportRows === expectedTotalOp3 &&
+        expectedTotalOp3 > 0,
+      `GET /api/inspecciones/exportar?format=xlsx&id_usuario=3 devuelve 200 y respeta filtros (${histExportRows} filas)`
+    );
+
+    const respHistPdf = await fetch(
+      `${exportBaseUrl}/api/inspecciones/exportar?format=pdf&id_usuario=3&desviacion_min=1&desviacion_max=2`,
+      { headers: adminHeaders }
+    );
+    const histPdfBuf = Buffer.from(await respHistPdf.arrayBuffer());
+    const histPdfType = respHistPdf.headers.get('content-type') || '';
+    assert(
+      respHistPdf.status === 200 &&
+        histPdfType.includes('application/pdf') &&
+        histPdfBuf.length > 500 &&
+        histPdfBuf.subarray(0, 5).toString('ascii') === '%PDF-',
+      `GET /api/inspecciones/exportar?format=pdf respeta filtros y devuelve PDF válido (${histPdfBuf.length} bytes)`
+    );
+  } finally {
+    for (const id of tempFormulaAuditIds) {
+      if (id !== undefined && id !== null) {
+        await run('DELETE FROM AUDITORIA WHERE id = ?;', [id]);
+      }
+    }
+    await new Promise((resolve) => exportTestServer.close(resolve));
   }
 
   const suiteEndNs = process.hrtime.bigint();
